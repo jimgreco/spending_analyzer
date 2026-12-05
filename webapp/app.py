@@ -3047,6 +3047,92 @@ def accept_reviews(body: ReviewAccept, user: dict = Depends(require_edit)):
     return {"ok": True, "accepted": accepted}
 
 
+class RecategorizeRequest(BaseModel):
+    after_id: int = Field(default=0, ge=0)
+
+
+RECATEGORIZE_BATCH = 60
+
+
+@app.post("/api/review/recategorize")
+def recategorize_reviews(body: RecategorizeRequest, user: dict = Depends(require_edit)):
+    """Run pending review items through categorization again, one page at a time.
+
+    Only rows still waiting for review that nobody has touched are changed. A row
+    with no usable proposal is left as it was. Call again with the returned
+    last_id until done is true."""
+    uid = user["id"]
+    if not has_ai_key():
+        raise HTTPException(503, "AI categorization is unavailable")
+    with db() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute("""
+                SELECT t.id, t.date::text AS date, t.description, t.amount::float AS amount,
+                       COALESCE(t.source, '') AS source, t.categorization_reason,
+                       COALESCE(ARRAY(
+                           SELECT tg.name FROM transaction_tags tt
+                           JOIN tags tg ON tg.id=tt.tag_id AND tg.user_id=t.user_id
+                           WHERE tt.transaction_id=t.id AND tt.tag_id IS DISTINCT FROM t.primary_tag_id
+                       ), '{}') AS tags
+                FROM transactions t
+                WHERE t.user_id=%s AND t.status='active' AND t.needs_review=TRUE
+                  AND t.manually_corrected=FALSE AND t.id > %s
+                ORDER BY t.id LIMIT %s
+            """, (uid, body.after_id, RECATEGORIZE_BATCH + 1))
+            found = [dict(r) for r in cur.fetchall()]
+            cur.execute("SELECT name FROM tags WHERE user_id=%s ORDER BY name", (uid,))
+            tag_list = [r["name"] for r in cur.fetchall()]
+    rows, more = found[:RECATEGORIZE_BATCH], len(found) > RECATEGORIZE_BATCH
+    if not rows:
+        return {"processed": 0, "updated": 0, "filed": 0, "last_id": body.after_id, "done": True}
+    if not tag_list:
+        raise HTTPException(400, "Create categories before re-categorizing")
+
+    # Claude runs outside any transaction; the write re-checks each row is untouched.
+    guide, history = load_categorization_context(uid)
+    decisions = assign_tags_with_ai(rows, tag_list, guide, history)
+    if len(decisions) != len(rows):
+        raise HTTPException(502, "Categorization returned the wrong row count")
+
+    updated = filed = 0
+    with db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT name, id FROM tags WHERE user_id=%s", (uid,))
+            tag_ids = dict(cur.fetchall())
+            for row, decision in zip(rows, decisions):
+                if decision["primary_tag"] is None and not decision["tags"] and decision["needs_review"]:
+                    continue  # no usable proposal: keep the old suggestion
+                existing = set(row["tags"]) - {decision["primary_tag"]}
+                if existing - set(decision["tags"]):
+                    # Never drop tags the row already carries; ask instead.
+                    decision = flag({**decision, "tags": sorted(existing | set(decision["tags"]))},
+                                    "This transaction already had other tags; check them.")
+                old_reason = row["categorization_reason"] or ""
+                if old_reason.startswith("Possible "):
+                    decision = flag(decision, old_reason)  # keep duplicate warnings in front of the user
+                names = [n for n in decision["tags"] if n in tag_ids]
+                primary = decision["primary_tag"] if decision["primary_tag"] in tag_ids else None
+                if primary != decision["primary_tag"] or len(names) != len(decision["tags"]):
+                    decision = flag(decision, "A suggested tag was deleted; check this row.")
+                cur.execute("""
+                    UPDATE transactions SET primary_tag_id=%s, needs_review=%s, suggested_tag_id=NULL,
+                        categorization_reason=%s, categorization_confidence=%s, categorization_example_ids=%s
+                    WHERE id=%s AND user_id=%s AND status='active' AND needs_review=TRUE
+                      AND manually_corrected=FALSE
+                    RETURNING id
+                """, (tag_ids.get(primary), decision["needs_review"], decision["reason"],
+                      decision["confidence"], decision["example_ids"], row["id"], uid))
+                if not cur.fetchone():
+                    continue  # someone decided it meanwhile
+                cur.execute("DELETE FROM transaction_tags WHERE transaction_id=%s", (row["id"],))
+                for name in names:
+                    cur.execute("INSERT INTO transaction_tags(transaction_id, tag_id) VALUES(%s,%s) "
+                                "ON CONFLICT DO NOTHING", (row["id"], tag_ids[name]))
+                updated += 1
+                filed += 0 if decision["needs_review"] else 1
+    return {"processed": len(rows), "updated": updated, "filed": filed,
+            "last_id": rows[-1]["id"], "done": not more}
+
 class PrimaryTagUpdate(BaseModel):
     primary_tag: Optional[str] = Field(default=None, max_length=200)  # null to clear
 
