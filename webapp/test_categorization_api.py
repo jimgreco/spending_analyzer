@@ -182,6 +182,66 @@ class CategorizationApiTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/review/accept',json={'ids':[]}).status_code,422)
         self.assertEqual(self.client.get('/api/categorization-corrections').status_code,404)
 
+    def recategorize(self, results, after_id=0):
+        client=model_tests.TagModelTests().make_client(results)
+        with model_tests.patch_claude(client):
+            return self.client.post('/api/review/recategorize',json={'after_id':after_id})
+
+    def test_recategorize_reruns_untouched_pending_items(self):
+        past=self.insert(manual=True,tag=self.home,key='past')
+        repeat=self.insert(review=True,key='repeat')
+        with app.db() as conn:
+            with conn.cursor() as cur:
+                cur.execute('UPDATE transactions SET suggested_tag_id=%s WHERE id=%s',(self.grocery,repeat))
+        uncertain=self.insert(review=True,key='uncertain')
+        flagged=self.insert(review=True,key='flagged')
+        tagged=self.insert(review=True,key='tagged')
+        failed=self.insert(review=True,key='failed')
+        touched=self.insert(review=True,key='touched')
+        with app.db() as conn:
+            with conn.cursor() as cur:
+                cur.execute("UPDATE transactions SET categorization_reason='Possible duplicate of a bank-synced row; verify.' WHERE id=%s",(flagged,))
+                cur.execute("UPDATE transactions SET categorization_reason='Old reason.', suggested_tag_id=%s WHERE id=%s",(self.grocery,failed))
+                cur.execute("UPDATE transactions SET manually_corrected=TRUE WHERE id=%s",(touched,))
+                cur.execute("INSERT INTO tags(user_id,name) VALUES(%s,'Shared') RETURNING id",(self.uid,))
+                cur.execute("INSERT INTO transaction_tags VALUES(%s,%s)",(tagged,cur.fetchone()[0]))
+        # Rows are sent in id order: repeat, uncertain, flagged, tagged, failed.
+        response=self.recategorize([decision(0,'Home',ids=[past]),decision(1,'Home','medium'),
+                                    decision(2,'Home',ids=[past]),decision(3,'Home',ids=[past])])
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(response.json(),{'processed':5,'updated':4,'filed':1,'last_id':failed,'done':True})
+        rows={r['id']:r for r in self.client.get('/api/transactions?status=active').json()['transactions']}
+        self.assertEqual((rows[repeat]['primary_tag'],rows[repeat]['needs_review'],rows[repeat]['suggested_tag']),('Home',False,None))
+        self.assertEqual((rows[uncertain]['primary_tag'],rows[uncertain]['needs_review']),('Home',True))
+        self.assertTrue(rows[flagged]['needs_review'])
+        self.assertIn('Possible duplicate',rows[flagged]['categorization_reason'])
+        self.assertTrue(rows[tagged]['needs_review'])
+        self.assertEqual(rows[tagged]['tags'],['Shared'])
+        self.assertIn('already had other tags',rows[tagged]['categorization_reason'])
+        self.assertEqual((rows[failed]['primary_tag'],rows[failed]['suggested_tag'],rows[failed]['categorization_reason']),
+                         (None,'Groceries','Old reason.'))
+        self.assertIsNone(rows[touched]['primary_tag'])
+        # Re-categorized proposals are never history until a person decides.
+        self.assertEqual(self.history_ids(),{past})
+
+    def test_recategorize_pages_permissions_and_ai_unavailable(self):
+        ids=[self.insert(review=True,key=f'page-{i}') for i in range(3)]
+        foreign=self.insert(owner=self.other,review=True,key='foreign')
+        with patch.object(app,'RECATEGORIZE_BATCH',2):
+            first=self.recategorize([decision(0,'Home','low'),decision(1,'Home','low')]).json()
+            self.assertEqual((first['processed'],first['last_id'],first['done']),(2,ids[1],False))
+            second=self.recategorize([decision(0,'Home','low')],after_id=first['last_id']).json()
+            self.assertEqual((second['processed'],second['done']),(1,True))
+        self.assertEqual(self.recategorize([],after_id=ids[-1]).json()['done'],True)
+        with app.db() as conn:
+            with conn.cursor() as cur:
+                cur.execute('SELECT primary_tag_id FROM transactions WHERE id=%s',(foreign,))
+                self.assertIsNone(cur.fetchone()[0])
+        with patch.dict('os.environ',{'ANTHROPIC_API_KEY':''}):
+            self.assertEqual(self.client.post('/api/review/recategorize',json={}).status_code,503)
+        self.user['role']='read'
+        self.assertEqual(self.client.post('/api/review/recategorize',json={}).status_code,403)
+
     def test_import_preserves_row_identity_review_and_dedup(self):
         # Row 0 repeats a past decision exactly, so it is filed without review.
         existing=self.insert(key='existing',tag=self.home,manual=True,scope='transaction')

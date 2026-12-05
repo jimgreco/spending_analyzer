@@ -76,6 +76,11 @@ decision for one row (accept sends the proposal, reject sends `null`/`[]`).
 `POST /api/review/accept` with `{ids}` accepts proposals as they stand; a row
 queued before proposals were applied gets its stored suggestion. Both require
 edit access and only touch the dataset's own rows.
+`POST /api/review/recategorize` with `{after_id}` (the **Re-categorize with Claude**
+button) re-runs up to 60 pending rows nobody has touched through the same pipeline
+and returns `{processed, updated, filed, last_id, done}`; call again with `last_id`
+until `done`. Rows without a usable proposal keep their old suggestion, existing
+tags are kept (and flagged), and duplicate warnings stay in review.
 `GET /api/transactions?status=review` returns active pending rows.
 Older correction scope, note and archive columns stay in the schema but are no
 longer written; the rules page and `/api/categorization-corrections` are gone.
