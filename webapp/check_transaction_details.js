@@ -48,7 +48,7 @@ test('viewers can inspect complete current row metadata without a fetch or mutat
   run('openTransactionDetails(1)');
   const content = element('transaction-details-content').innerHTML;
   for (const text of ['Synthetic purchase','-$25.50','2026-10-28','Account source','Example source',
-    'Exact_original_filename.csv','Groceries','Food','Shared','Refund','Active','Household',
+    'Exact_original_filename.csv','Groceries','Food','Shared','Refund','Active',
     'A mixed purchase needs context.','One-time purchase.','sign has been corrected',
     'Total Spent excludes rows','sign alone does not determine transaction type']) assert.ok(content.includes(text), text);
   assert.equal(element('transaction-details-dialog').open, true);
@@ -72,14 +72,15 @@ test('all imported strings are escaped, and absent metadata is described without
   assert.doesNotMatch(content, /Needs category review|sign has been corrected|undefined|NaN|••••/);
 });
 
-test('status explains omitted totals, and review suggestions are separate from assigned category', () => {
+test('status explains omitted totals, and the review reason is shown without a separate suggestion', () => {
   for (const [status,expected] of [['deleted','deleted.'],['deduped','a duplicate.']]) {
     const {run,element} = fixture([{...sample,status,primary_tag:null,suggested_tag:'Suggested only'}]);
     run('openTransactionDetails(1)');
     const content = element('transaction-details-content').innerHTML;
     assert.ok(content.includes('not counted in Total Spent because it is ' + expected));
     assert.match(content, /Primary category<\/dt><dd>Unassigned/);
-    assert.match(content, /Suggested category: Suggested only/);
+    assert.doesNotMatch(content, /Suggested only/);
+    assert.match(content, /A mixed purchase needs context/);
   }
 });
 

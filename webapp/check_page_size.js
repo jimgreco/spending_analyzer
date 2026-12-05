@@ -30,9 +30,3 @@ test('invalid or unchanged sizes do not reload', () => {
   run('changePageSize("100"); changePageSize("0"); changePageSize("10000"); changePageSize("abc");');
   assert.equal(requests.length,0);
 });
-test('review navigation uses the chosen page size for its global position', () => {
-  const {run}=fixture();
-  run('viewStatus="review"; pageSize=25; currentPage=3; currentTxs=[{id:1},{id:2}]; reviewTotal=70; reviewIndex=0; renderReviewQueue=data=>requests.push(data); moveReview(1);');
-  assert.equal(run('requests[0].per_page'),25);
-  assert.equal(run('(requests[0].page-1)*requests[0].per_page+reviewIndex+1'),52);
-});

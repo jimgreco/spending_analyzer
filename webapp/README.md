@@ -40,57 +40,45 @@ not recategorize existing transactions.
 
 ## Personal categorization
 
-- **Categorization guide** in the header stores category definitions and exceptions
-  in plain language. It is shared by the dataset's owner and editors, readable by
-  invited viewers, limited to 12,000 characters, and applies to future imports.
-- **Edit category / Review** lets you choose a primary category, optionally add a
-  note (1,000 characters), and choose **Just this transaction** (the default for a
-  new correction) or **Use for similar transactions**. Reusable corrections are
-  examples, not unconditional merchant rules. Bulk primary edits offer the same
-  scope choice. Clearing all tags is a one-time correction.
-- **Category rules** in the header opens a searchable management page for reusable
-  examples, legacy manual examples with unknown original scope, one-time
-  corrections, and archived corrections. Editing uses the same category, scope,
-  and note controls as a transaction correction. An edit changes its source
-  transaction and can change which examples are used on future imports; it does
-  not recategorize other existing transactions. Archiving stops a reusable or
-  legacy example from influencing future imports and hides any correction from
-  the active lists, while keeping the source transaction and category intact.
-  Archived corrections can be restored. Read-only invitees can view the page.
-- Only active, manually corrected primary categories are eligible examples.
-  Earlier manual corrections have unknown scope and remain available as legacy
-  evidence. One-time corrections and automatic labels are never training examples;
-  secondary-tag changes are not primary-category training events.
-- Retrieval considers merchant similarity, amount, charge/refund sign, source and
-  recency among the most recent 5,000 eligible corrections for the dataset. The
-  prompt includes dates, descriptions, amounts, sources, chosen categories and
-  notes. The guide and selected examples are sent to Anthropic (Claude) when importing.
-- **Needs review** lists uncertain or failed categorizations with a suggested
-  category (when available) and a short reason. Pending suggestions do not become
-  primary tags until a human saves the correction. Conflicting close manual
-  examples always require review. Broad merchants such as Amazon require a
-  supporting explicit reusable example with a note before auto-assignment.
-  Confidence is a model label, not a calibrated probability. Charts continue to
-  show all active spending; the review tab filters the transaction table.
-- Missing API access, invalid/truncated responses and missing categories keep new
+Imports are categorized from your own history; there are no rules to maintain.
+
+- **On import** (statement upload or bank sync), Claude proposes a primary
+  category and any additional tags for each new row and they are **applied
+  immediately**. For each row it sees up to eight similar transactions a person
+  already decided (by description, amount, charge/refund sign, account and
+  recency, from the latest 5,000), with their category and tags, plus the
+  optional categorization guide.
+- A row skips review only when Claude is highly confident **and** cites a
+  near-identical past transaction with exactly the same category and tags.
+  Everything else lands in **Needs review**: no close history, a different tag
+  set, conflicting history (close matches with different categories or tags),
+  broad merchants (Amazon, Costco, PayPal, Venmo, ...), possible duplicates,
+  and failed or invalid AI results (imported uncategorized).
+- **Needs review** shows a card per row with the applied category and tags and
+  Claude's reason. **Accept** keeps them, **Reject** removes every tag, and
+  editing the category or tags turns Accept into **Save changes**. **Accept all
+  on this page** accepts the rest (saving any edited cards as edited).
+- History is every active transaction a person decided: a review accept, reject
+  or edit, a primary-category edit, a secondary-tag edit, a bulk tag change, or
+  clearing all tags. Automatic proposals that were never reviewed are never
+  history, so Claude does not learn from its own guesses.
+- **Categorization guide** (button on the review panel) is optional plain-language
+  guidance for what history cannot show. It is shared by the owner and editors,
+  readable by viewers, limited to 12,000 characters, and applies to future imports.
+- The guide and the selected history are sent to Anthropic (Claude) when importing.
+  Missing API access, invalid/truncated responses and missing categories keep new
   rows visible in review. Imports still succeed if only categorization fails.
   A deployment needs an API key with access to the selected model.
 
-The migrations add `categorization_settings` plus correction scope/note, archive,
-and review metadata on `transactions`. They are idempotent and do not rewrite
-existing labels.
-
-`GET/PUT /api/categorization-guide` manage guidance; the primary-tag and bulk-tag
-APIs accept `correction_scope` (`transaction` or `similar`) and `correction_note`.
-`GET /api/categorization-corrections` lists active transaction corrections by
-`kind` (`reusable`, `one-time`, or `archived`) with search and pagination.
-`DELETE /api/categorization-corrections/{id}` archives one correction and
-`POST /api/categorization-corrections/{id}/restore` restores it; both require edit
-access and enforce dataset ownership. List rows include `correction_revision`.
-The rules manager sends that value as `expected_revision` on archive/restore,
-or `expected_correction_revision` on primary-category edit. A stale manager
-action returns HTTP 409 and the page refreshes the list before another edit.
+`GET/PUT /api/categorization-guide` manage guidance.
+`POST /api/transactions/{id}/review` with `{primary_tag, tags}` records the final
+decision for one row (accept sends the proposal, reject sends `null`/`[]`).
+`POST /api/review/accept` with `{ids}` accepts proposals as they stand; a row
+queued before proposals were applied gets its stored suggestion. Both require
+edit access and only touch the dataset's own rows.
 `GET /api/transactions?status=review` returns active pending rows.
+Older correction scope, note and archive columns stay in the schema but are no
+longer written; the rules page and `/api/categorization-corrections` are gone.
 
 ## Bank sync (Plaid)
 

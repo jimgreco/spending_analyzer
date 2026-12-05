@@ -33,7 +33,7 @@ test('Last 7 Days is inclusive, preserves other filters, and refreshes the exist
   element('filter-source').value='Synthetic Card';
   element('search').value='groceries';
   element('filter-type').value='expense';
-  run('tagFilters.add("Food"); monthFilter="2026-09"; currentPage=3; reviewIndex=2; selectedIds.add(1); setDatePreset("7days")');
+  run('tagFilters.add("Food"); monthFilter="2026-09"; currentPage=3; selectedIds.add(1); setDatePreset("7days")');
   assert.deepEqual(range(),['2026-10-11','2026-10-17']);
   const params = new URLSearchParams(run('buildFilterParams()'));
   assert.equal(params.get('source'),'Synthetic Card');
@@ -42,7 +42,6 @@ test('Last 7 Days is inclusive, preserves other filters, and refreshes the exist
   assert.deepEqual(params.getAll('tag'),['Food']);
   assert.equal(run('monthFilter'),'');
   assert.equal(run('currentPage'),1);
-  assert.equal(run('reviewIndex'),0);
   assert.equal(run('selectedIds.size'),0);
   assert.deepEqual(Array.from(run('reads')),['totals','transactions']);
   assert.equal(element('preset-7days').attributes['aria-pressed'],'true');

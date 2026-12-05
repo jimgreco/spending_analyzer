@@ -63,13 +63,12 @@ def transaction(description='EXAMPLE GROCERY', amount=30, source='Example card')
     return dict(date='2026-07-25', description=description, amount=amount, source=source)
 
 
-def example(id=1, tag='Groceries', **kw):
-    return dict(transaction(**kw), id=id, primary_tag=tag, manually_corrected=True,
-                correction_scope='similar', correction_note='Food for home')
+def example(id=1, tag='Groceries', tags=(), **kw):
+    return dict(transaction(**kw), id=id, primary_tag=tag, tags=list(tags), correction_note='Food for home')
 
 
-def decision(index=0, tag='Groceries', confidence='high', ids=None):
-    return dict(index=index, primary_tag=tag, confidence=confidence,
+def decision(index=0, tag='Groceries', confidence='high', ids=None, tags=()):
+    return dict(index=index, primary_tag=tag, tags=list(tags), confidence=confidence,
                 reason='Food for home, consistent with the supplied example.', example_ids=ids or [])
 
 
@@ -94,7 +93,8 @@ class TagModelTests(unittest.TestCase):
         self.assertNotIn('temperature',request)
         payload=json.loads(request['messages'][0]['content'])
         self.assertEqual(payload['categorization_guide'],'Food for home.')
-        self.assertEqual(payload['transactions'][0]['manual_examples'][0]['note'],'Food for home')
+        self.assertEqual(payload['transactions'][0]['history'][0]['note'],'Food for home')
+        self.assertEqual(payload['transactions'][0]['history'][0]['tags'],[])
         self.assertEqual(payload['transactions'][0]['amount'],30)
 
     def test_same_description_different_amount_keeps_independent_decisions(self):
@@ -105,33 +105,55 @@ class TagModelTests(unittest.TestCase):
         rows=json.loads(self.requests[0]['messages'][0]['content'])['transactions']
         self.assertEqual([r['amount'] for r in rows],[30,300])
 
-    def test_automatic_and_one_time_examples_never_train(self):
-        auto=example(2);auto['manually_corrected']=False
-        once=example(3);once['correction_scope']='transaction'
-        archived=example(4);archived['correction_archived']=True
-        context=prepare_context([transaction()],[example(),auto,once,archived])[0]
-        self.assertEqual([ex['id'] for ex in context['examples']],[1])
+    def test_history_carries_tags_and_proposed_tags_are_applied(self):
+        history=[example(tags=['Costco','Shared'])]
+        context=prepare_context([transaction()],history)
+        self.assertEqual(context[0]['examples'][0]['tags'],['Costco','Shared'])
+        result=validate_results({'results':[decision(ids=[1],tags=['Shared','Costco'])]},
+                                ['Groceries','Costco','Shared'],context)[0]
+        self.assertEqual((result['primary_tag'],result['tags'],result['needs_review']),
+                         ('Groceries',['Costco','Shared'],False))
+
+    def test_only_an_exact_repeat_of_history_skips_review(self):
+        tags=['Groceries','Shared']
+        context=prepare_context([transaction()],[example(tags=['Shared'])])
+        different_tags=validate_results({'results':[decision(ids=[1])]},tags,context)[0]
+        self.assertTrue(different_tags['needs_review'])
+        self.assertEqual(different_tags['primary_tag'],'Groceries')
+        medium=validate_results({'results':[decision(ids=[1],tags=['Shared'],confidence='medium')]},tags,context)[0]
+        self.assertTrue(medium['needs_review'])
+        uncited=validate_results({'results':[decision(tags=['Shared'])]},tags,context)[0]
+        self.assertTrue(uncited['needs_review'])
+        no_history=validate_results({'results':[decision()]},tags,prepare_context([transaction()],[]))[0]
+        self.assertTrue(no_history['needs_review'])
+        # A loosely similar description is not a repeat even when it agrees.
+        loose=prepare_context([transaction('EXAMPLE GROCERY MARKET')],[example(tags=['Shared'])])
+        self.assertTrue(loose[0]['examples'] and not loose[0]['close_ids'])
+        self.assertTrue(validate_results({'results':[decision(ids=[1],tags=['Shared'])]},tags,loose)[0]['needs_review'])
 
     def test_conflict_cannot_be_outvoted_by_repeats(self):
         history=[example(i) for i in range(1,40)]+[example(99,'Home')]
         context=prepare_context([transaction()],history)
         self.assertTrue(context[0]['conflicting'])
-        self.assertLessEqual(len(context[0]['examples']),6)
+        self.assertLessEqual(len(context[0]['examples']),8)
         self.assertIn('Home',[ex['primary_tag'] for ex in context[0]['examples']])
         cited=context[0]['examples'][0]['id']
         result=validate_results({'results':[decision(ids=[cited])]},['Groceries','Home'],context)[0]
         self.assertTrue(result['needs_review'])
-        self.assertIsNone(result['primary_tag'])
-        self.assertIn('different categories',result['reason'])
+        self.assertEqual(result['primary_tag'],'Groceries')
+        self.assertIn('categorized differently',result['reason'])
 
-    def test_broad_merchant_requires_explicit_applicable_noted_preference(self):
+    def test_differing_tags_alone_are_a_conflict(self):
+        context=prepare_context([transaction()],[example(1),example(2,tags=['Shared'])])
+        self.assertTrue(context[0]['conflicting'])
+
+    def test_broad_merchant_always_reviewed_with_proposal_applied(self):
         row=transaction('AMAZON MARKETPLACE')
-        ex=example(description='AMAZON MARKETPLACE');ex['correction_scope']=None
+        ex=example(description='AMAZON MARKETPLACE')
         result=validate_results({'results':[decision(ids=[1])]},['Groceries'],prepare_context([row],[ex]))[0]
         self.assertTrue(result['needs_review'])
-        ex['correction_scope']='similar'
-        result=validate_results({'results':[decision(ids=[1])]},['Groceries'],prepare_context([row],[ex]))[0]
-        self.assertFalse(result['needs_review'])
+        self.assertEqual(result['primary_tag'],'Groceries')
+        self.assertIn('many purposes',result['reason'])
 
     def test_null_manual_preference_is_evidence_and_auto_guess_cannot_override(self):
         context=prepare_context([transaction()],[example(tag=None)])
@@ -151,11 +173,17 @@ class TagModelTests(unittest.TestCase):
         self.assertTrue(all(r['needs_review'] for r in results))
         self.assertTrue(all(r['primary_tag'] is None for r in results))
 
-    def test_uncertain_suggestion_is_kept_unassigned(self):
+    def test_uncertain_proposal_is_applied_and_reviewed(self):
         result=validate_results({'results':[decision(confidence='medium')]},['Groceries'],prepare_context([transaction()],[]))[0]
         self.assertTrue(result['needs_review'])
-        self.assertEqual(result['suggested_tag'],'Groceries')
-        self.assertIsNone(result['primary_tag'])
+        self.assertEqual(result['primary_tag'],'Groceries')
+
+    def test_unknown_or_duplicate_tags_are_rejected_or_folded(self):
+        context=prepare_context([transaction()],[])
+        invented=validate_results({'results':[decision(tags=['Invented'])]},['Groceries'],context)[0]
+        self.assertIsNone(invented['primary_tag'])
+        folded=validate_results({'results':[decision(tags=['Groceries','Shared','Shared'])]},['Groceries','Shared'],context)[0]
+        self.assertEqual(folded['tags'],['Shared'])
 
     def test_token_limit_and_transport_failure_go_to_review(self):
         for stop_reason in ('max_tokens','refusal'):

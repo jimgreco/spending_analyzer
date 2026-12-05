@@ -70,41 +70,57 @@ class CategorizationApiTests(unittest.TestCase):
         self.user['role']='owner'
         self.assertEqual(self.client.put('/api/categorization-guide',json={'guide':'x'*12001}).status_code,422)
 
-    def test_manual_correction_scope_note_review_resolution_and_null(self):
+    def history_ids(self):
+        return {r['id'] for r in app.load_categorization_context(self.uid)[1]}
+
+    def tag_names(self, tx):
+        with app.db() as conn:
+            with conn.cursor() as cur:
+                cur.execute('''SELECT tg.name FROM transaction_tags tt JOIN tags tg ON tg.id=tt.tag_id
+                               WHERE tt.transaction_id=%s ORDER BY tg.name''',(tx,))
+                return [r[0] for r in cur.fetchall()]
+
+    def test_primary_tag_edit_resolves_review_and_becomes_history(self):
         tx=self.insert(review=True,tag=self.grocery)
-        response=self.client.put(f'/api/transactions/{tx}/primary-tag',json={
-            'primary_tag':'Home','correction_scope':'similar','correction_note':'Home supplies only'})
+        self.assertEqual(self.history_ids(),set())
+        response=self.client.put(f'/api/transactions/{tx}/primary-tag',json={'primary_tag':'Home'})
         self.assertEqual(response.status_code,200,response.text)
         row=self.client.get('/api/transactions').json()['transactions'][0]
         self.assertEqual(row['primary_tag'],'Home')
         self.assertIn('Groceries',row['tags'])
         self.assertFalse(row['needs_review'])
-        self.assertEqual(row['correction_note'],'Home supplies only')
         self.assertEqual(self.client.get('/api/transactions?status=review').json()['total'],0)
-        _,history=app.load_categorization_context(self.uid)
-        self.assertEqual([r['id'] for r in history],[tx])
-        self.client.put(f'/api/transactions/{tx}/primary-tag',json={'primary_tag':None,'correction_scope':'similar'})
+        history=app.load_categorization_context(self.uid)[1]
+        self.assertEqual([(r['id'],r['primary_tag'],r['tags']) for r in history],[(tx,'Home',['Groceries'])])
+        self.client.put(f'/api/transactions/{tx}/primary-tag',json={'primary_tag':None})
         self.assertIsNone(app.load_categorization_context(self.uid)[1][0]['primary_tag'])
-        self.client.put(f'/api/transactions/{tx}/primary-tag',json={'primary_tag':'Groceries'})
-        self.assertEqual(app.load_categorization_context(self.uid)[1],[])
-        self.assertEqual(self.client.put(f'/api/transactions/{tx}/primary-tag',json={'correction_scope':'always'}).status_code,422)
-        self.assertEqual(self.client.put(f'/api/transactions/{tx}/primary-tag',json={'correction_note':'x'*1001}).status_code,422)
+        self.assertEqual(self.client.put(f'/api/transactions/{tx}/primary-tag',json={'primary_tag':'  '}).status_code,400)
 
-    def test_history_excludes_automatic_oneoff_deleted_and_other_owner(self):
+    def test_history_is_every_human_decision_and_nothing_else(self):
         legacy=self.insert(manual=True,tag=self.grocery)
         preference=self.insert(manual=True,scope='similar',tag=self.home)
+        one_time=self.insert(manual=True,scope='transaction',tag=self.home)
         self.insert(manual=False,tag=self.home)
-        self.insert(manual=True,scope='transaction',tag=self.home)
+        self.insert(manual=True,review=True,tag=self.home)
         self.insert(manual=True,status='deleted',tag=self.home)
         self.insert(owner=self.other,manual=True)
-        _,history=app.load_categorization_context(self.uid)
-        self.assertEqual({r['id'] for r in history},{legacy,preference})
+        self.assertEqual(self.history_ids(),{legacy,preference,one_time})
 
-    def test_bulk_correction_and_ownership(self):
+    def test_secondary_tag_edits_become_history_without_resolving_review(self):
+        tx=self.insert(tag=self.grocery)
+        self.assertEqual(self.client.put(f'/api/transactions/{tx}/tags',json={'tags':['Shared',' ','Shared']}).status_code,200)
+        self.assertEqual(self.tag_names(tx),['Shared'])
+        self.assertEqual(app.load_categorization_context(self.uid)[1][0]['tags'],['Shared'])
+        queued=self.insert(review=True,key='queued')
+        self.client.post('/api/transactions/bulk-tag',json={'ids':[queued],'tag':'Shared','action':'add'})
+        self.assertEqual(self.client.get('/api/transactions?status=review').json()['total'],1)
+        self.assertNotIn(queued,self.history_ids())
+
+    def test_bulk_set_primary_and_ownership(self):
         own=self.insert(review=True)
         foreign=self.insert(owner=self.other,manual=True)
         response=self.client.post('/api/transactions/bulk-tag',json={'ids':[own,foreign],'tag':'Home',
-            'action':'set-primary','correction_scope':'similar','correction_note':'Equipment'})
+            'action':'set-primary'})
         self.assertEqual(response.json()['updated'],1)
         with app.db() as conn:
             with conn.cursor() as cur:
@@ -112,111 +128,70 @@ class CategorizationApiTests(unittest.TestCase):
                 self.assertIsNone(cur.fetchone()[0])
         self.assertEqual(self.client.put(f'/api/transactions/{foreign}/primary-tag',json={'primary_tag':'Home'}).status_code,404)
         self.assertEqual(self.client.get('/api/transactions?status=review').json()['total'],0)
-        self.assertEqual(app.load_categorization_context(self.uid)[1][0]['correction_note'],'Equipment')
+        self.assertEqual(self.history_ids(),{own})
 
-    def test_clear_all_removes_reusable_preference_and_review(self):
-        tx=self.insert(manual=True,scope='similar',review=True,tag=self.home)
+    def test_clear_all_resolves_review_as_untagged_history(self):
+        tx=self.insert(review=True,tag=self.home)
+        self.client.put(f'/api/transactions/{tx}/tags',json={'tags':['Shared']})
         self.assertEqual(self.client.delete(f'/api/transactions/{tx}/tags').status_code,200)
-        self.assertEqual(app.load_categorization_context(self.uid)[1],[])
+        self.assertEqual(self.tag_names(tx),[])
+        history=app.load_categorization_context(self.uid)[1]
+        self.assertEqual([(r['id'],r['primary_tag'],r['tags']) for r in history],[(tx,None,[])])
         self.assertEqual(self.client.get('/api/transactions?status=review').json()['total'],0)
 
-    def test_correction_manager_scopes_search_archive_restore_and_edit(self):
-        reusable=self.insert(manual=True,scope='similar',tag=self.home,key='reusable')
-        legacy=self.insert(manual=True,tag=self.grocery,key='legacy')
-        one_time=self.insert(manual=True,scope='transaction',tag=self.grocery,key='one-time')
-        self.insert(manual=False,tag=self.home,key='automatic')
-        self.insert(manual=True,scope='similar',status='deleted',key='deleted')
-        self.insert(owner=self.other,manual=True,scope='similar',key='foreign')
-        with app.db() as conn:
-            with conn.cursor() as cur:
-                cur.execute("UPDATE transactions SET description='SPECIAL SAMPLE', correction_note='only tools' WHERE id=%s",(reusable,))
-        result=self.client.get('/api/categorization-corrections').json()
-        self.assertEqual(result['counts'],{'reusable':2,'one_time':1,'archived':0})
-        self.assertEqual({r['id'] for r in result['corrections']},{reusable,legacy})
-        self.assertEqual(self.client.get('/api/categorization-corrections?kind=one-time').json()['corrections'][0]['id'],one_time)
-        self.assertEqual(self.client.get('/api/categorization-corrections?search=tools').json()['corrections'][0]['id'],reusable)
-        self.assertEqual(self.client.get('/api/categorization-corrections?kind=invalid').status_code,422)
-        self.assertEqual(self.client.delete(f'/api/categorization-corrections/{reusable}').status_code,200)
-        self.assertEqual({r['id'] for r in app.load_categorization_context(self.uid)[1]},{legacy})
-        self.assertEqual(self.client.get('/api/categorization-corrections?kind=archived').json()['corrections'][0]['id'],reusable)
-        with app.db() as conn:
-            with conn.cursor() as cur:
-                cur.execute('SELECT primary_tag_id, status FROM transactions WHERE id=%s',(reusable,))
-                self.assertEqual(cur.fetchone(),(self.home,'active'))
-        self.assertEqual(self.client.post(f'/api/categorization-corrections/{reusable}/restore').status_code,200)
-        self.assertEqual({r['id'] for r in app.load_categorization_context(self.uid)[1]},{reusable,legacy})
-        self.assertEqual(self.client.put(f'/api/transactions/{legacy}/primary-tag',json={
-            'primary_tag':'Home','correction_scope':'transaction','correction_note':'specific item'}).status_code,200)
-        self.assertEqual(self.client.get('/api/categorization-corrections?kind=one-time').json()['total'],2)
-        self.assertEqual({r['id'] for r in app.load_categorization_context(self.uid)[1]},{reusable})
+    def test_review_accept_reject_and_modify(self):
+        accept=self.insert(review=True,tag=self.grocery,key='accept')
+        reject=self.insert(review=True,tag=self.grocery,key='reject')
+        modify=self.insert(review=True,tag=self.grocery,key='modify')
+        for tx in (accept,reject,modify):
+            self.client.put(f'/api/transactions/{tx}/tags',json={'tags':['Shared']})
+        self.assertEqual(self.history_ids(),set())
+        ok=self.client.post(f'/api/transactions/{accept}/review',json={'primary_tag':'Groceries','tags':['Shared']})
+        self.assertEqual(ok.status_code,200,ok.text)
+        self.client.post(f'/api/transactions/{reject}/review',json={'primary_tag':None,'tags':[]})
+        self.client.post(f'/api/transactions/{modify}/review',json={'primary_tag':'Home','tags':['Home','Trip',' ']})
+        self.assertEqual(self.client.get('/api/transactions?status=review').json()['total'],0)
+        history={r['id']:(r['primary_tag'],r['tags']) for r in app.load_categorization_context(self.uid)[1]}
+        self.assertEqual(history,{accept:('Groceries',['Shared']),reject:(None,[]),modify:('Home',['Trip'])})
 
-    def test_correction_manager_authorization_and_one_time_archive(self):
-        own=self.insert(manual=True,scope='transaction',tag=self.home)
-        foreign=self.insert(owner=self.other,manual=True,scope='similar',tag=self.home)
-        self.assertEqual(self.client.delete(f'/api/categorization-corrections/{foreign}').status_code,404)
-        self.assertEqual(self.client.post(f'/api/categorization-corrections/{foreign}/restore').status_code,404)
+    def test_accept_all_applies_proposals_and_legacy_suggestions(self):
+        proposed=self.insert(review=True,tag=self.grocery,key='proposed')
+        legacy=self.insert(review=True,key='legacy')
+        done=self.insert(tag=self.home,key='done')
+        foreign=self.insert(owner=self.other,review=True,key='foreign')
+        with app.db() as conn:
+            with conn.cursor() as cur:
+                cur.execute('UPDATE transactions SET suggested_tag_id=%s WHERE id=%s',(self.home,legacy))
+        response=self.client.post('/api/review/accept',json={'ids':[proposed,legacy,done,foreign]})
+        self.assertEqual(response.json()['accepted'],2)
+        history={r['id']:r['primary_tag'] for r in app.load_categorization_context(self.uid)[1]}
+        self.assertEqual(history,{proposed:'Groceries',legacy:'Home'})
+        with app.db() as conn:
+            with conn.cursor() as cur:
+                cur.execute('SELECT needs_review FROM transactions WHERE id=%s',(foreign,))
+                self.assertTrue(cur.fetchone()[0])
+
+    def test_review_permissions_and_ownership(self):
+        own=self.insert(review=True)
+        foreign=self.insert(owner=self.other,review=True)
+        self.assertEqual(self.client.post(f'/api/transactions/{foreign}/review',json={'primary_tag':'Home'}).status_code,404)
         self.user['role']='read'
-        self.assertEqual(self.client.delete(f'/api/categorization-corrections/{own}').status_code,403)
-        self.assertEqual(self.client.post(f'/api/categorization-corrections/{own}/restore').status_code,403)
-        self.assertEqual(self.client.get('/api/categorization-corrections?kind=one-time').json()['total'],1)
+        self.assertEqual(self.client.post(f'/api/transactions/{own}/review',json={'primary_tag':'Home'}).status_code,403)
+        self.assertEqual(self.client.post('/api/review/accept',json={'ids':[own]}).status_code,403)
         self.user['role']='owner'
-        self.assertEqual(self.client.delete(f'/api/categorization-corrections/{own}').status_code,200)
-        self.assertEqual(self.client.get('/api/categorization-corrections?kind=one-time').json()['total'],0)
-        self.assertEqual(self.client.get('/api/categorization-corrections?kind=archived').json()['total'],1)
-        self.assertEqual(self.client.post(f'/api/categorization-corrections/{own}/restore').status_code,200)
-        self.assertEqual(self.client.get('/api/categorization-corrections?kind=one-time').json()['total'],1)
-
-    def test_correction_manager_rejects_stale_edit_archive_and_restore(self):
-        tx=self.insert(manual=True,scope='similar',tag=self.grocery)
-        row=self.client.get('/api/categorization-corrections').json()['corrections'][0]
-        self.assertEqual(row['correction_revision'],0)
-        self.user['role']='edit'
-        self.assertEqual(self.client.put(f'/api/transactions/{tx}/primary-tag',json={
-            'primary_tag':'Home','correction_scope':'similar',
-            'expected_correction_revision':0}).status_code,200)
-        self.assertEqual(self.client.delete(f'/api/categorization-corrections/{tx}?expected_revision=0').status_code,409)
-        self.assertEqual(self.client.put(f'/api/transactions/{tx}/primary-tag',json={
-            'primary_tag':'Groceries','expected_correction_revision':0}).status_code,409)
-        latest=self.client.get('/api/categorization-corrections').json()['corrections'][0]
-        self.assertEqual((latest['primary_tag'],latest['correction_revision']),('Home',1))
-        self.assertIn('Groceries',latest['secondary_tags'])
-        self.assertEqual(self.client.delete(f'/api/categorization-corrections/{tx}?expected_revision=1').status_code,200)
-        self.assertEqual(self.client.delete(f'/api/categorization-corrections/{tx}?expected_revision=1').status_code,409)
-        self.assertEqual(self.client.put(f'/api/transactions/{tx}/primary-tag',json={
-            'primary_tag':'Groceries','expected_correction_revision':1}).status_code,409)
-        archived=self.client.get('/api/categorization-corrections?kind=archived').json()['corrections'][0]
-        self.assertEqual((archived['primary_tag'],archived['correction_revision']),('Home',2))
-        self.assertEqual(self.client.post(f'/api/categorization-corrections/{tx}/restore?expected_revision=1').status_code,409)
-        self.assertEqual(self.client.post(f'/api/categorization-corrections/{tx}/restore?expected_revision=2').status_code,200)
-        self.assertEqual(self.client.post(f'/api/categorization-corrections/{tx}/restore?expected_revision=2').status_code,409)
-        self.assertEqual(self.client.delete(f'/api/transactions/{tx}').status_code,200)
-        self.assertEqual(self.client.post(f'/api/transactions/{tx}/restore').status_code,200)
-        self.assertEqual(self.client.put(f'/api/transactions/{tx}/primary-tag',json={
-            'primary_tag':'Groceries','expected_correction_revision':3}).status_code,409)
-        self.assertEqual(self.client.delete(f'/api/categorization-corrections/{tx}?expected_revision=-1').status_code,422)
-
-    def test_correction_manager_literal_search_and_pagination(self):
-        ids=[self.insert(manual=True,scope='similar',tag=self.grocery,key=f'page-{i}') for i in range(53)]
-        with app.db() as conn:
-            with conn.cursor() as cur:
-                cur.execute("UPDATE transactions SET description='BUDGET_100%%' WHERE id=%s",(ids[0],))
-        self.assertEqual(self.client.get('/api/categorization-corrections?search=%25').json()['total'],1)
-        self.assertEqual(self.client.get('/api/categorization-corrections?search=_').json()['total'],1)
-        page=self.client.get('/api/categorization-corrections?limit=50&offset=50').json()
-        self.assertEqual((page['total'],len(page['corrections'])),(53,3))
-        self.assertEqual([row['id'] for row in page['corrections']],list(reversed(ids[:3])))
-        self.assertEqual(self.client.get('/api/categorization-corrections?offset=-1').status_code,422)
-        self.assertEqual(self.client.get('/api/categorization-corrections?limit=101').status_code,422)
+        self.assertEqual(self.client.post('/api/review/accept',json={'ids':[]}).status_code,422)
+        self.assertEqual(self.client.get('/api/categorization-corrections').status_code,404)
 
     def test_import_preserves_row_identity_review_and_dedup(self):
-        self.insert(key='existing',tag=self.home,manual=True,scope='transaction')
+        # Row 0 repeats a past decision exactly, so it is filed without review.
+        existing=self.insert(key='existing',tag=self.home,manual=True,scope='transaction')
         rows=[dict(transaction(amount=30),dedup_key='new-30'),dict(transaction(amount=300),dedup_key='new-300'),
               dict(transaction(amount=20),dedup_key='existing')]
         with app.db() as conn:
             with conn.cursor() as cur:
                 cur.execute("INSERT INTO upload_jobs(id,user_id,filename) VALUES('test-job',%s,'synthetic.csv')",(self.uid,))
         helper=model_tests.TagModelTests()
-        client=helper.make_client([decision(0),decision(1,'Home','medium'),decision(2)])
+        client=helper.make_client([decision(0,'Home',ids=[existing]),decision(1,'Home','medium'),decision(2)])
         with patch.object(app,'parse_file_bytes',return_value=(rows,'Example card',None)),model_tests.patch_claude(client):
             app._process_upload_job('test-job',self.uid,'synthetic.csv',b'fake statement',False)
         job=self.client.get('/api/upload/status/test-job').json()
@@ -231,8 +206,9 @@ class CategorizationApiTests(unittest.TestCase):
         review_rows=self.client.get('/api/transactions?status=review').json()['transactions']
         self.assertEqual(len(review_rows),1)
         self.assertEqual(review_rows[0]['amount'],300)
-        self.assertIsNone(review_rows[0]['primary_tag'])
-        self.assertEqual(review_rows[0]['suggested_tag'],'Home')
+        # Uncertain proposals are applied and queued, never held back unassigned.
+        self.assertEqual(review_rows[0]['primary_tag'],'Home')
+        self.assertIsNone(review_rows[0]['suggested_tag'])
         self.assertEqual(self.client.get('/api/transactions?status=deduped').json()['total'],1)
         stats=self.client.get('/api/stats')
         self.assertEqual(stats.status_code,200,stats.text)
