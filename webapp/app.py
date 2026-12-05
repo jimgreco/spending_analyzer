@@ -32,7 +32,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from ai_client import AIResponseError, has_ai_key, structured_json
-from categorization import SYSTEM_PROMPT, RESULTS_SCHEMA, prepare_context, request_payload, validate_results, review
+from categorization import SYSTEM_PROMPT, RESULTS_SCHEMA, prepare_context, request_payload, validate_results, review, flag
 from import_checks import reconcile_card_statement, detect_account_key, StatementMismatch
 from transaction_types import preview_candidate, sign_issue, summarize_ledger
 from transaction_export import ExportTooLarge, transactions_csv
@@ -792,7 +792,7 @@ def require_owner(user: dict = Depends(get_current_user)) -> dict:
 
 # ── AI tag assignment ─────────────────────────────────────────────────────────────
 def _ai_tag_chunk(tag_list, chunk, guide=""):
-    """Categorize individual rows with selected human examples, never AI history."""
+    """Categorize rows from the user's own past decisions, never unreviewed AI guesses."""
     data = structured_json(SYSTEM_PROMPT, request_payload(tag_list, guide, chunk),
                            RESULTS_SCHEMA, effort="low", max_tokens=16384, timeout=120)
     return validate_results(data, tag_list, chunk)
@@ -830,20 +830,46 @@ def load_categorization_context(user_id):
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute("SELECT guide FROM categorization_settings WHERE user_id=%s", (user_id,))
             setting = cur.fetchone()
+            # History is every transaction a person categorized, tagged or
+            # accepted in review; automatic guesses that were never reviewed are left out.
             cur.execute("""
                 SELECT t.id, t.date::text, t.description, t.amount::float, t.source,
-                       t.manually_corrected, t.correction_scope, t.correction_note,
-                       t.correction_archived,
-                       pt.name AS primary_tag
+                       t.correction_note, pt.name AS primary_tag,
+                       COALESCE(ARRAY(
+                           SELECT tg.name FROM transaction_tags tt
+                           JOIN tags tg ON tg.id=tt.tag_id AND tg.user_id=t.user_id
+                           WHERE tt.transaction_id=t.id AND tt.tag_id IS DISTINCT FROM t.primary_tag_id
+                           ORDER BY tg.name
+                       ), '{}') AS tags
                 FROM transactions t
                 LEFT JOIN tags pt ON pt.id=t.primary_tag_id AND pt.user_id=t.user_id
                 WHERE t.user_id=%s AND t.status='active' AND t.manually_corrected=TRUE
-                  AND t.correction_archived=FALSE
-                  AND (t.correction_scope IS NULL OR t.correction_scope='similar')
+                  AND t.needs_review=FALSE
                 ORDER BY t.date DESC, t.id DESC LIMIT 5000
             """, (user_id,))
             history = [dict(row) for row in cur.fetchall()]
     return (setting["guide"] if setting else ""), history
+
+
+def _apply_decision(cur, tx_id, user_id, decision, tag_ids):
+    """Store Claude's proposal on a freshly inserted row: category and tags applied."""
+    names = [decision["primary_tag"], *decision.get("tags", [])]
+    if any(name and name not in tag_ids for name in names):
+        # Never resurrect a tag deleted while the import ran; drop it and ask.
+        decision = flag({**decision, "primary_tag": decision["primary_tag"] if decision["primary_tag"] in tag_ids else None,
+                         "tags": [t for t in decision.get("tags", []) if t in tag_ids]},
+                        "A suggested tag was deleted during import; check this row.")
+    cur.execute("""
+        UPDATE transactions SET primary_tag_id=%s, primary_migration_status='auto',
+            needs_review=%s, suggested_tag_id=NULL, categorization_reason=%s,
+            categorization_confidence=%s, categorization_example_ids=%s
+        WHERE id=%s AND user_id=%s
+    """, (tag_ids.get(decision["primary_tag"]), decision["needs_review"], decision["reason"],
+          decision["confidence"], decision["example_ids"], tx_id, user_id))
+    for name in decision.get("tags", []):
+        cur.execute("INSERT INTO transaction_tags(transaction_id, tag_id) VALUES(%s,%s) ON CONFLICT DO NOTHING",
+                    (tx_id, tag_ids[name]))
+    return decision
 
 
 # ── Description cleaning ──────────────────────────────────────────────────────────
@@ -1321,117 +1347,6 @@ def save_categorization_guide(body: CategorizationGuideUpdate, user: dict = Depe
             """, (user["id"], body.guide.strip()))
     return {"guide": body.guide.strip()}
 
-
-# A reusable correction is an example drawn from a source transaction, not a
-# separate merchant matcher. Legacy manual corrections have unknown scope but
-# remain eligible examples until the user archives or edits them.
-@app.get("/api/categorization-corrections")
-def list_categorization_corrections(
-    kind: Literal["reusable", "one-time", "archived"] = "reusable",
-    search: str = Query("", max_length=200),
-    limit: int = Query(50, ge=1, le=100),
-    offset: int = Query(0, ge=0),
-    user: dict = Depends(get_current_user),
-):
-    uid = user["id"]
-    scopes = {
-        "reusable": "t.correction_archived=FALSE AND (t.correction_scope='similar' OR t.correction_scope IS NULL)",
-        "one-time": "t.correction_archived=FALSE AND t.correction_scope='transaction'",
-        "archived": "t.correction_archived=TRUE",
-    }
-    conditions = ["t.user_id=%s", "t.status='active'", "t.manually_corrected=TRUE"]
-    params = [uid]
-    term = search.strip()
-    if term:
-        conditions.append("(t.description ILIKE %s ESCAPE '!' OR t.source ILIKE %s ESCAPE '!' OR "
-                          "t.correction_note ILIKE %s ESCAPE '!' OR pt.name ILIKE %s ESCAPE '!')")
-        literal_term = term.replace('!', '!!').replace('%', '!%').replace('_', '!_')
-        params.extend([f"%{literal_term}%"] * 4)
-    base = " AND ".join(conditions)
-    with db() as conn:
-        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute(f"""
-                SELECT
-                    COUNT(*) FILTER (WHERE {scopes['reusable']}) AS reusable,
-                    COUNT(*) FILTER (WHERE {scopes['one-time']}) AS one_time,
-                    COUNT(*) FILTER (WHERE {scopes['archived']}) AS archived
-                FROM transactions t
-                LEFT JOIN tags pt ON pt.id=t.primary_tag_id AND pt.user_id=t.user_id
-                WHERE {base}
-            """, params)
-            counts = dict(cur.fetchone())
-            cur.execute(f"""
-                SELECT t.id, t.date::text, t.description, t.amount::float, t.source,
-                       t.correction_scope, t.correction_note, t.correction_archived,
-                       t.correction_revision,
-                       pt.name AS primary_tag,
-                       COALESCE(ARRAY(
-                           SELECT tg.name FROM transaction_tags tt
-                           JOIN tags tg ON tg.id=tt.tag_id AND tg.user_id=t.user_id
-                           WHERE tt.transaction_id=t.id ORDER BY tg.name
-                       ), '{{}}') AS secondary_tags
-                FROM transactions t
-                LEFT JOIN tags pt ON pt.id=t.primary_tag_id AND pt.user_id=t.user_id
-                WHERE {base} AND {scopes[kind]}
-                ORDER BY t.date DESC, t.id DESC LIMIT %s OFFSET %s
-            """, params + [limit, offset])
-            rows = [dict(row) for row in cur.fetchall()]
-    return {"corrections": rows, "counts": counts,
-            "total": counts[kind.replace("-", "_")], "limit": limit, "offset": offset}
-
-
-@app.delete("/api/categorization-corrections/{tx_id}")
-def archive_categorization_correction(
-    tx_id: int, expected_revision: Optional[int] = Query(None, ge=0),
-    user: dict = Depends(require_edit),
-):
-    revision_clause = " AND correction_revision=%s" if expected_revision is not None else ""
-    params = (tx_id, user["id"]) + ((expected_revision,) if expected_revision is not None else ())
-    with db() as conn:
-        with conn.cursor() as cur:
-            cur.execute(f"""
-                UPDATE transactions SET correction_archived=TRUE,
-                    correction_revision=correction_revision+1
-                WHERE id=%s AND user_id=%s AND status='active'
-                  AND manually_corrected=TRUE AND correction_archived=FALSE
-                  {revision_clause}
-                RETURNING id
-            """, params)
-            if not cur.fetchone():
-                _raise_missing_or_stale_correction(cur, tx_id, user["id"], expected_revision)
-    return {"ok": True, "id": tx_id}
-
-
-def _raise_missing_or_stale_correction(cur, tx_id, uid, expected_revision):
-    if expected_revision is not None:
-        cur.execute("""SELECT correction_revision FROM transactions
-                       WHERE id=%s AND user_id=%s AND status='active'
-                         AND manually_corrected=TRUE""", (tx_id, uid))
-        if cur.fetchone():
-            raise HTTPException(409, "Correction changed. Refresh the list and try again.")
-    raise HTTPException(404, "Correction not found")
-
-
-@app.post("/api/categorization-corrections/{tx_id}/restore")
-def restore_categorization_correction(
-    tx_id: int, expected_revision: Optional[int] = Query(None, ge=0),
-    user: dict = Depends(require_edit),
-):
-    revision_clause = " AND correction_revision=%s" if expected_revision is not None else ""
-    params = (tx_id, user["id"]) + ((expected_revision,) if expected_revision is not None else ())
-    with db() as conn:
-        with conn.cursor() as cur:
-            cur.execute(f"""
-                UPDATE transactions SET correction_archived=FALSE,
-                    correction_revision=correction_revision+1
-                WHERE id=%s AND user_id=%s AND status='active'
-                  AND manually_corrected=TRUE AND correction_archived=TRUE
-                  {revision_clause}
-                RETURNING id
-            """, params)
-            if not cur.fetchone():
-                _raise_missing_or_stale_correction(cur, tx_id, user["id"], expected_revision)
-    return {"ok": True, "id": tx_id}
 
 # ── Transactions ──────────────────────────────────────────────────────────────────
 def _transaction_filters(uid, source, tag, tag_match, search, date_from, date_to,
@@ -2356,9 +2271,9 @@ def _process_upload_job(job_id: str, user_id: int, filename: str, content: bytes
                     tx_status = "deduped" if dedup_of else "active"
                     if legacy_overlap:
                         possible_overlap += 1
-                        decision = review('Possible match to an older import with unknown account; verify this row.')
+                        decision = flag(decision, 'Possible match to an older import with unknown account; verify this row.')
                     elif not dedup_of and r["dedup_key"] in bank_possible:
-                        decision = review('Possible duplicate of a bank-synced row; verify.')
+                        decision = flag(decision, 'Possible duplicate of a bank-synced row; verify.')
                     if dedup_of and not is_dupe:
                         bank_matched += 1
                     insert_rows.append((user_id, r["date"], r["description"],
@@ -2383,22 +2298,12 @@ def _process_upload_job(job_id: str, user_id: int, filename: str, content: bytes
                 cur.execute("SELECT name, id FROM tags WHERE user_id=%s", (user_id,))
                 tag_ids = dict(cur.fetchall())
                 for tx_id, dk in returned:
-                    decision = decision_by_key[dk]
-                    if decision["primary_tag"] and decision["primary_tag"] not in tag_ids:
-                        decision = review("The suggested category was removed during import; choose a category.")
+                    decision = _apply_decision(cur, tx_id, user_id, decision_by_key[dk], tag_ids)
                     if dk not in existing_keys and dk not in bank_matches:
                         if decision["needs_review"]:
                             needs_review += 1
-                        elif decision["primary_tag"]:
+                        else:
                             gpt_tagged += 1
-                    cur.execute("""
-                        UPDATE transactions SET primary_tag_id=%s, primary_migration_status='auto',
-                            needs_review=%s, suggested_tag_id=%s, categorization_reason=%s,
-                            categorization_confidence=%s, categorization_example_ids=%s
-                        WHERE id=%s AND user_id=%s
-                    """, (tag_ids.get(decision["primary_tag"]), decision["needs_review"],
-                          tag_ids.get(decision["suggested_tag"]), decision["reason"],
-                          decision["confidence"], decision["example_ids"], tx_id, user_id))
 
                 if row:
                     cur.execute("""UPDATE uploaded_files
@@ -2820,23 +2725,14 @@ def _run_plaid_sync(item_id: int):
                     if key in matches:
                         matched += 1
                         decision = review('Duplicate of a statement row; choose a category if you restore it.')
-                    elif key in possible:
-                        decision = review('Possible duplicate of a statement row; verify.')
                     else:
                         decision = decision_by_key.get(key) or review('Categorization was skipped; choose a category.')
-                    if decision['primary_tag'] and decision['primary_tag'] not in tag_ids:
-                        decision = review('The suggested category was removed during import; choose a category.')
+                        if key in possible:
+                            decision = flag(decision, 'Possible duplicate of a statement row; verify.')
+                    decision = _apply_decision(cur, tx_id, user_id, decision, tag_ids)
                     if key not in matches:
                         new_count += 1
                         needs_review += 1 if decision['needs_review'] else 0
-                    cur.execute("""
-                        UPDATE transactions SET primary_tag_id=%s, primary_migration_status='auto',
-                            needs_review=%s, suggested_tag_id=%s, categorization_reason=%s,
-                            categorization_confidence=%s, categorization_example_ids=%s
-                        WHERE id=%s AND user_id=%s
-                    """, (tag_ids.get(decision['primary_tag']), decision['needs_review'],
-                          tag_ids.get(decision['suggested_tag']), decision['reason'],
-                          decision['confidence'], decision['example_ids'], tx_id, user_id))
                 # The bank corrected a posted row: follow it unless the amount was edited here.
                 for key in modified_keys & known:
                     row = by_key[key]
@@ -3050,59 +2946,109 @@ def rename_tag(body: TagRename, user: dict = Depends(require_edit)):
             if cur.rowcount == 0: raise HTTPException(404, "Tag not found")
     return {"ok": True, "old_name": old_name, "name": new_name}
 
+# A person's decision on a transaction: it leaves review and becomes history
+# that future imports are categorized from.
+REVIEWED_SET = ("manually_corrected=TRUE, needs_review=FALSE, suggested_tag_id=NULL, "
+                "categorization_reason='', categorization_confidence=NULL, "
+                "categorization_example_ids='{}', correction_revision=correction_revision+1")
+
+
+def _upsert_tag(cur, uid, name):
+    cur.execute("INSERT INTO tags (user_id, name) VALUES (%s,%s) "
+                "ON CONFLICT (user_id,name) DO UPDATE SET name=EXCLUDED.name RETURNING id", (uid, name))
+    return cur.fetchone()[0]
+
+
+def _owned_transaction(cur, tx_id, uid):
+    cur.execute("SELECT id, primary_tag_id FROM transactions WHERE id=%s AND user_id=%s FOR UPDATE", (tx_id, uid))
+    row = cur.fetchone()
+    if not row:
+        raise HTTPException(404, "Transaction not found")
+    return row
+
+
+def _replace_secondary_tags(cur, uid, tx_id, names, primary_id=None):
+    ids = {_upsert_tag(cur, uid, name) for name in names} - {primary_id}
+    cur.execute("DELETE FROM transaction_tags WHERE transaction_id=%s", (tx_id,))
+    for tag_id in sorted(ids):
+        cur.execute("INSERT INTO transaction_tags (transaction_id, tag_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
+                    (tx_id, tag_id))
+
+
+def _clean_names(names):
+    return list(dict.fromkeys(n.strip() for n in names if n and n.strip()))
+
+
 class TagsUpdate(BaseModel):
-    tags: List[str]
+    tags: List[str] = Field(max_length=100)
+
 
 @app.put("/api/transactions/{tx_id}/tags")
 def update_transaction_tags(tx_id: int, body: TagsUpdate, user: dict = Depends(require_edit)):
+    """Replace the secondary tags. A hand edit is history; review state is unchanged."""
     uid = user["id"]
-    tag_names = [t.strip() for t in body.tags if t.strip()]
+    tag_names = _clean_names(body.tags)
     with db() as conn:
         with conn.cursor() as cur:
-            # Verify ownership
-            cur.execute("SELECT id FROM transactions WHERE id=%s AND user_id=%s", (tx_id, uid))
-            if not cur.fetchone():
-                raise HTTPException(404, "Transaction not found")
-            # Upsert tags and resolve IDs
-            tag_ids = []
-            for name in tag_names:
-                cur.execute(
-                    "INSERT INTO tags (user_id, name) VALUES (%s,%s) ON CONFLICT (user_id,name) DO UPDATE SET name=EXCLUDED.name RETURNING id",
-                    (uid, name)
-                )
-                tag_ids.append(cur.fetchone()[0])
-            # Replace all tags for this transaction
-            cur.execute("DELETE FROM transaction_tags WHERE transaction_id=%s", (tx_id,))
-            for tag_id in tag_ids:
-                cur.execute(
-                    "INSERT INTO transaction_tags (transaction_id, tag_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
-                    (tx_id, tag_id)
-                )
+            _, primary_id = _owned_transaction(cur, tx_id, uid)
+            _replace_secondary_tags(cur, uid, tx_id, tag_names, primary_id)
+            cur.execute("UPDATE transactions SET manually_corrected=TRUE, "
+                        "correction_revision=correction_revision+1 WHERE id=%s", (tx_id,))
     return {"ok": True, "id": tx_id, "tags": tag_names}
+
 
 @app.delete("/api/transactions/{tx_id}/tags")
 def clear_transaction_tags(tx_id: int, user: dict = Depends(require_edit)):
     uid = user["id"]
     with db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT id FROM transactions WHERE id=%s AND user_id=%s", (tx_id, uid))
-            if not cur.fetchone():
-                raise HTTPException(404, "Transaction not found")
-            cur.execute(
-                """UPDATE transactions SET primary_tag_id=NULL, manually_corrected=TRUE,
-                    correction_scope='transaction', correction_note='', correction_archived=FALSE,
-                    correction_revision=correction_revision+1, needs_review=FALSE,
-                    suggested_tag_id=NULL, categorization_reason='', categorization_confidence=NULL,
-                    categorization_example_ids='{}' WHERE id=%s""",
-                (tx_id,))
+            _owned_transaction(cur, tx_id, uid)
+            cur.execute(f"UPDATE transactions SET primary_tag_id=NULL, {REVIEWED_SET} WHERE id=%s", (tx_id,))
             cur.execute("DELETE FROM transaction_tags WHERE transaction_id=%s", (tx_id,))
     return {"ok": True, "id": tx_id, "tags": [], "primary_tag": None}
 
+
+class ReviewDecision(BaseModel):
+    primary_tag: Optional[str] = Field(default=None, max_length=200)
+    tags: List[str] = Field(default_factory=list, max_length=100)
+
+
+@app.post("/api/transactions/{tx_id}/review")
+def review_transaction(tx_id: int, body: ReviewDecision, user: dict = Depends(require_edit)):
+    """Accept, reject or modify a proposal: the body is the final category and tags."""
+    uid = user["id"]
+    primary = (body.primary_tag or "").strip() or None
+    names = [n for n in _clean_names(body.tags) if n != primary]
+    with db() as conn:
+        with conn.cursor() as cur:
+            _owned_transaction(cur, tx_id, uid)
+            primary_id = _upsert_tag(cur, uid, primary) if primary else None
+            _replace_secondary_tags(cur, uid, tx_id, names, primary_id)
+            cur.execute(f"UPDATE transactions SET primary_tag_id=%s, {REVIEWED_SET} WHERE id=%s",
+                        (primary_id, tx_id))
+    return {"ok": True, "id": tx_id, "primary_tag": primary, "tags": names}
+
+
+class ReviewAccept(BaseModel):
+    ids: List[int] = Field(min_length=1, max_length=1000)
+
+
+@app.post("/api/review/accept")
+def accept_reviews(body: ReviewAccept, user: dict = Depends(require_edit)):
+    """Accept proposals as they stand. Items queued before proposals were applied
+    carry their suggestion in suggested_tag_id; accepting applies it."""
+    with db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(f"""UPDATE transactions
+                SET primary_tag_id=COALESCE(primary_tag_id, suggested_tag_id), {REVIEWED_SET}
+                WHERE user_id=%s AND id=ANY(%s) AND status='active' AND needs_review=TRUE""",
+                (user["id"], body.ids))
+            accepted = cur.rowcount
+    return {"ok": True, "accepted": accepted}
+
+
 class PrimaryTagUpdate(BaseModel):
     primary_tag: Optional[str] = Field(default=None, max_length=200)  # null to clear
-    correction_scope: Literal["transaction", "similar"] = "transaction"
-    correction_note: str = Field(default="", max_length=1000)
-    expected_correction_revision: Optional[int] = Field(default=None, ge=0)
 
 
 @app.put("/api/transactions/{tx_id}/primary-tag")
@@ -3110,72 +3056,26 @@ def set_primary_tag(tx_id: int, body: PrimaryTagUpdate, user: dict = Depends(req
     uid = user["id"]
     with db() as conn:
         with conn.cursor() as cur:
-            # Verify ownership
-            cur.execute("""SELECT id, primary_tag_id, correction_revision,
-                                  manually_corrected, correction_archived, status
-                           FROM transactions WHERE id=%s AND user_id=%s FOR UPDATE""", (tx_id, uid))
-            row = cur.fetchone()
-            if not row:
-                raise HTTPException(404, "Transaction not found")
-            old_primary_id = row[1]
-            if body.expected_correction_revision is not None and (
-                row[2] != body.expected_correction_revision or not row[3] or row[4] or row[5] != 'active'
-            ):
-                raise HTTPException(409, "Correction changed. Refresh the list and try again.")
-
-            if body.primary_tag is None:
-                # Clear primary tag — demote old primary to secondary
-                if old_primary_id:
-                    cur.execute(
-                        "INSERT INTO transaction_tags (transaction_id, tag_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
-                        (tx_id, old_primary_id))
-                cur.execute(
-                    """UPDATE transactions SET primary_tag_id=NULL, manually_corrected=TRUE,
-                        correction_scope=%s, correction_note=%s, correction_archived=FALSE,
-                        correction_revision=correction_revision+1, needs_review=FALSE,
-                        suggested_tag_id=NULL, categorization_reason='', categorization_confidence=NULL,
-                        categorization_example_ids='{}' WHERE id=%s""",
-                    (body.correction_scope, body.correction_note.strip(), tx_id))
-                return {"ok": True, "id": tx_id, "primary_tag": None}
-
-            tag_name = body.primary_tag.strip()
-            if not tag_name:
+            _, old_primary_id = _owned_transaction(cur, tx_id, uid)
+            tag_name = body.primary_tag.strip() if body.primary_tag is not None else None
+            if tag_name == "":
                 raise HTTPException(400, "Tag name cannot be empty")
-
-            # Resolve (or create) the tag
-            cur.execute(
-                "INSERT INTO tags (user_id, name) VALUES (%s,%s) "
-                "ON CONFLICT (user_id,name) DO UPDATE SET name=EXCLUDED.name RETURNING id",
-                (uid, tag_name))
-            new_tag_id = cur.fetchone()[0]
-
-            # If new primary was a secondary tag, remove it from transaction_tags
-            cur.execute(
-                "DELETE FROM transaction_tags WHERE transaction_id=%s AND tag_id=%s",
-                (tx_id, new_tag_id))
-
-            # If old primary exists and differs, demote it to secondary
+            new_tag_id = _upsert_tag(cur, uid, tag_name) if tag_name else None
+            if new_tag_id:
+                # A secondary tag promoted to primary leaves the secondary list.
+                cur.execute("DELETE FROM transaction_tags WHERE transaction_id=%s AND tag_id=%s", (tx_id, new_tag_id))
             if old_primary_id and old_primary_id != new_tag_id:
-                cur.execute(
-                    "INSERT INTO transaction_tags (transaction_id, tag_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
-                    (tx_id, old_primary_id))
-
-            # Set new primary
-            cur.execute(
-                """UPDATE transactions SET primary_tag_id=%s, manually_corrected=TRUE,
-                    correction_scope=%s, correction_note=%s, correction_archived=FALSE,
-                    correction_revision=correction_revision+1, needs_review=FALSE,
-                    suggested_tag_id=NULL, categorization_reason='', categorization_confidence=NULL,
-                    categorization_example_ids='{}' WHERE id=%s""",
-                (new_tag_id, body.correction_scope, body.correction_note.strip(), tx_id))
+                # The old primary is kept as a secondary tag.
+                cur.execute("INSERT INTO transaction_tags (transaction_id, tag_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
+                            (tx_id, old_primary_id))
+            cur.execute(f"UPDATE transactions SET primary_tag_id=%s, {REVIEWED_SET} WHERE id=%s", (new_tag_id, tx_id))
     return {"ok": True, "id": tx_id, "primary_tag": tag_name}
+
 
 class BulkTagUpdate(BaseModel):
     ids: List[int] = Field(min_length=1, max_length=1000)
     tag: str = Field(min_length=1, max_length=200)
     action: Literal["add", "remove", "set-primary"] = "add"
-    correction_scope: Literal["transaction", "similar"] = "transaction"
-    correction_note: str = Field(default="", max_length=1000)
 
 
 @app.post("/api/transactions/bulk-tag")
@@ -3199,25 +3099,19 @@ def bulk_tag_transactions(body: BulkTagUpdate, user: dict = Depends(require_edit
                       AND tt.transaction_id=ANY(%s)
                 """, (uid, tag_name, ids))
             else:
-                cur.execute("""
-                    INSERT INTO tags(user_id,name) VALUES(%s,%s)
-                    ON CONFLICT(user_id,name) DO UPDATE SET name=EXCLUDED.name RETURNING id
-                """, (uid, tag_name))
-                tag_id = cur.fetchone()[0]
+                tag_id = _upsert_tag(cur, uid, tag_name)
                 for tx_id, old_primary in owned:
                     if body.action == "set-primary":
                         cur.execute("DELETE FROM transaction_tags WHERE transaction_id=%s AND tag_id=%s", (tx_id, tag_id))
                         if old_primary and old_primary != tag_id:
                             cur.execute("INSERT INTO transaction_tags VALUES(%s,%s) ON CONFLICT DO NOTHING", (tx_id, old_primary))
-                        cur.execute("""
-                            UPDATE transactions SET primary_tag_id=%s, manually_corrected=TRUE,
-                                correction_scope=%s, correction_note=%s, correction_archived=FALSE,
-                                correction_revision=correction_revision+1, needs_review=FALSE,
-                                suggested_tag_id=NULL, categorization_reason='', categorization_confidence=NULL,
-                                categorization_example_ids='{}' WHERE id=%s AND user_id=%s
-                        """, (tag_id, body.correction_scope, body.correction_note.strip(), tx_id, uid))
-                    else:
+                        cur.execute(f"UPDATE transactions SET primary_tag_id=%s, {REVIEWED_SET} WHERE id=%s AND user_id=%s",
+                                    (tag_id, tx_id, uid))
+                    elif tag_id != old_primary:
                         cur.execute("INSERT INTO transaction_tags VALUES(%s,%s) ON CONFLICT DO NOTHING", (tx_id, tag_id))
+            if body.action != "set-primary":
+                cur.execute("UPDATE transactions SET manually_corrected=TRUE, "
+                            "correction_revision=correction_revision+1 WHERE user_id=%s AND id=ANY(%s)", (uid, ids))
     return {"ok": True, "updated": len(ids)}
 
 # ── Primary tag migration review ─────────────────────────────────────────────────

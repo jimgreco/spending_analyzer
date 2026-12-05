@@ -182,7 +182,9 @@ Environment variables (set via EBS console or `eb setenv`):
 | POST | `/api/transactions/bulk-delete` | Bulk soft-delete |
 | POST | `/api/transactions/{id}/restore` | Restore soft-deleted |
 | POST | `/api/transactions/bulk-restore` | Bulk restore |
-| PUT | `/api/transactions/{id}/tags` | Replace all tags on a transaction — body: `{tags: [name, ...]}` |
+| PUT | `/api/transactions/{id}/tags` | Replace secondary tags (a human decision; review state unchanged) — body: `{tags: [name, ...]}` |
+| POST | `/api/transactions/{id}/review` | Resolve a review item — body: `{primary_tag, tags}` (reject = `null`, `[]`) |
+| POST | `/api/review/accept` | Accept proposals as they stand — body: `{ids}` |
 | DELETE | `/api/transactions/{id}/tags` | Remove all tags from a transaction, including primary and secondary tags |
 | POST | `/api/transactions/bulk-tag` | Add or remove a tag from many transactions — body: `{ids, tag, action: "add"\|"remove"}` |
 
@@ -302,22 +304,25 @@ Historical cleanup logic is retained in the explicit legacy initializer. Runtime
 5. Returns `{date, description, amount}` rows; source detected via `detect_source(text)` regex
 6. `clean_description()` applied to all rows before AI tag assignment and DB insert
 
-### Tag Assignment Pipeline (on upload)
-1. `load_categorization_context(user_id)` loads the saved guide and up to 5,000
-   active manual primary corrections. One-time corrections and automatic labels
-   are excluded; older manual corrections are legacy evidence with unknown scope.
-2. `categorization.py` retrieves up to six relevant manual examples per row using
-   description, amount, sign, source and recency, retaining conflicts for review.
+### Tag Assignment Pipeline (on upload and bank sync)
+1. `load_categorization_context(user_id)` loads the guide and up to 5,000 active
+   human decisions (`manually_corrected`, not pending review) with their primary
+   category and secondary tags. Unreviewed automatic proposals are never history.
+2. `categorization.prepare_context` attaches up to eight similar past decisions per
+   row (description, amount, sign, source, recency), keeping every distinct close
+   decision so conflicts stay visible.
 3. `assign_tags_with_ai(rows, tag_list, guide, history)` sends rows in batches of
-   20 to Claude (`SYSTEM_PROMPT`, `RESULTS_SCHEMA`, low effort).
-   It returns one validated decision per row, preserving amount/source differences.
-4. Confident results become primary tags. Conflicting, uncertain, invalid or failed
-   results remain unassigned with `needs_review`, an optional suggested tag and a
-   short reason. Broad merchants need a supported explicit preference and note.
-5. Human primary corrections store `correction_scope` (`transaction` or `similar`)
-   and `correction_note`, and clear review metadata. Clear-all is always one-time.
+   20 to Claude (`SYSTEM_PROMPT`, `RESULTS_SCHEMA`, low effort); each result is a
+   primary tag, secondary tags, confidence, reason and cited history ids.
+4. `_apply_decision` stores the proposal on the new row (primary + `transaction_tags`).
+   `needs_review` stays FALSE only for a high-confidence exact repeat of a cited
+   near-identical decision; conflicts, broad merchants, possible duplicates and
+   anything else are flagged with a reason. Failed results import uncategorized.
+5. Review: `POST /api/transactions/{id}/review` `{primary_tag, tags}` (accept /
+   reject / modify) and `POST /api/review/accept` `{ids}`. Every human edit sets
+   `manually_corrected` (`REVIEWED_SET` also clears review state), which makes it history.
 
-The guide and selected manual examples are sent to Anthropic (Claude) during new imports; existing labels
+The guide and selected history are sent to Anthropic (Claude) during new imports; existing labels
 are not automatically rewritten. See `webapp/README.md` for the API contract and
 synthetic unit/integration checks. The integration suite requires a disposable
 local `_test` database and must never run against real financial data.

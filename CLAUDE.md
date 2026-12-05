@@ -146,7 +146,9 @@ Environment variables (set via EBS console or `eb setenv`):
 | POST | `/api/transactions/bulk-delete` | Bulk soft-delete |
 | POST | `/api/transactions/{id}/restore` | Restore soft-deleted |
 | POST | `/api/transactions/bulk-restore` | Bulk restore |
-| PUT | `/api/transactions/{id}/tags` | Replace all tags on a transaction — body: `{tags: [name, ...]}` |
+| PUT | `/api/transactions/{id}/tags` | Replace secondary tags (a human decision; review state unchanged) — body: `{tags: [name, ...]}` |
+| POST | `/api/transactions/{id}/review` | Resolve a review item — body: `{primary_tag, tags}` (reject = `null`, `[]`) |
+| POST | `/api/review/accept` | Accept proposals as they stand — body: `{ids}` |
 | POST | `/api/transactions/bulk-tag` | Add or remove a tag from many transactions — body: `{ids, tag, action: "add"\|"remove"}` |
 
 ### Stats
@@ -279,11 +281,23 @@ DB migrations run on startup to retroactively clean existing records.
 5. Returns `{date, description, amount}` rows; source detected via `detect_source(text)` regex
 6. `clean_description()` applied to all rows before AI tag assignment and DB insert
 
-### Tag Assignment Pipeline (on upload)
-Claude assigns one primary tag (or review) per transaction from the user's existing tag list:
-1. `assign_tags_with_ai(rows, tag_list, guide, history)` — batches of 20 to Claude (low effort, `RESULTS_SCHEMA`); one validated decision per row
-2. If no tags exist or the AI is unavailable, transactions are imported unassigned and marked for review
-3. After bulk insert (via `execute_values` with `RETURNING id`), tags are upserted and `transaction_tags` rows inserted
+### Tag Assignment Pipeline (on upload and bank sync)
+1. `load_categorization_context(user_id)` loads the guide and up to 5,000 active
+   human decisions (`manually_corrected`, not pending review) with their primary
+   category and secondary tags. Unreviewed automatic proposals are never history.
+2. `categorization.prepare_context` attaches up to eight similar past decisions per
+   row (description, amount, sign, source, recency), keeping every distinct close
+   decision so conflicts stay visible.
+3. `assign_tags_with_ai(rows, tag_list, guide, history)` sends rows in batches of
+   20 to Claude (`SYSTEM_PROMPT`, `RESULTS_SCHEMA`, low effort); each result is a
+   primary tag, secondary tags, confidence, reason and cited history ids.
+4. `_apply_decision` stores the proposal on the new row (primary + `transaction_tags`).
+   `needs_review` stays FALSE only for a high-confidence exact repeat of a cited
+   near-identical decision; conflicts, broad merchants, possible duplicates and
+   anything else are flagged with a reason. Failed results import uncategorized.
+5. Review: `POST /api/transactions/{id}/review` `{primary_tag, tags}` (accept /
+   reject / modify) and `POST /api/review/accept` `{ids}`. Every human edit sets
+   `manually_corrected` (`REVIEWED_SET` also clears review state), which makes it history.
 
 ### Tag Exclusion
 A transaction is excluded from spending totals when its **primary tag**, or any ancestor reached through `tags.group_tag_id`, has `excluded_from_spending = TRUE`. Secondary tags in `transaction_tags` never exclude. The rule is the shared `SPENDING_EXCLUDED_SQL` / `SPENDING_INCLUDED_SQL` constants in `app.py`, used by `/api/stats`, `/api/analytics` (`_financial_ledger_rows`) and `/api/weekly-summary`; `SPENDING_ROOT_TAG_SQL` rolls a primary tag up to its top-level ancestor (or `Untagged`). `/api/transactions` and the CSV export still list excluded rows. Excluded tags are also filtered out of the `by_tag` stats results.

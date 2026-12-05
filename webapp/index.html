@@ -579,6 +579,23 @@ body[data-role=read] #tag-modal .cat-row-actions,body[data-role=read] #tag-modal
 .review-queue .review-meta{color:var(--muted);font-size:.85rem}
 .review-queue .review-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .review-queue .review-reason{color:var(--muted);line-height:1.4}
+.review-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.review-head h2{margin:0 0 4px}
+.review-list{display:grid;gap:10px}
+.review-card{border:1px solid var(--border);border-radius:10px;padding:12px 14px;display:grid;gap:8px;background:var(--bg)}
+.review-card.busy{opacity:.55;pointer-events:none}
+.review-card-top{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}
+.review-card-top strong{overflow-wrap:anywhere}
+.review-card-meta{color:var(--muted);font-size:.8rem}
+.review-card-amount{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.review-tags{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.review-tags select{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px 6px;font:inherit;font-size:.8rem;max-width:220px}
+.review-tags .tag-chip.added{border-style:dashed}
+.review-card .review-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.review-card .accept{border-color:var(--green);color:var(--green)}
+.review-card .reject{color:var(--red)}
+.review-empty{color:var(--muted);text-align:center;padding:18px}
+body[data-role=read] .review-card .review-actions,body[data-role=read] #review-accept-all{display:none!important}
 .flow-panel{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px;margin:0 0 22px}
 .flow-panel h2{font-size:1.05rem;margin:0 0 6px}
 .flow-panel p{color:var(--muted);font-size:.84rem;line-height:1.45;margin:0 0 12px}
@@ -598,34 +615,6 @@ body[data-role=read] #tag-modal .cat-row-actions,body[data-role=read] #tag-modal
 .intake-row input{width:100%}
 .intake-row .filename{overflow-wrap:anywhere}
 :focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
-/* Transaction category rules page */
-.rules-page[hidden]{display:none}
-.rules-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:18px}
-.rules-heading h2{font-size:1.4rem;margin:4px 0 8px}
-.rules-heading p,.rules-explainer{color:var(--muted);font-size:.9rem;line-height:1.5}
-.rules-toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:20px 0 16px}
-.rules-toolbar input{background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:9px 12px;font-size:.9rem;flex:1;min-width:220px}
-.rules-toolbar input:focus{outline:none;border-color:var(--accent)}
-.rules-tabs{display:flex;gap:8px;flex-wrap:wrap}
-.rules-tabs .active{background:rgba(99,102,241,.18);border-color:var(--accent);color:var(--text)}
-.rules-count{font-size:.75rem;color:var(--muted);margin-left:4px}
-.rules-explainer{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin:12px 0 18px}
-.rules-list{display:grid;gap:10px}
-.rule-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px}
-.rule-top,.rule-details,.rule-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.rule-top{justify-content:space-between;align-items:flex-start}
-.rule-description{font-weight:650;overflow-wrap:anywhere}
-.rule-details{color:var(--muted);font-size:.8rem;margin:8px 0}
-.rule-badge{display:inline-block;border-radius:999px;padding:3px 9px;font-size:.72rem;background:rgba(99,102,241,.16);color:#a5b4fc}
-.rule-badge.legacy{background:rgba(245,158,11,.13);color:var(--amber)}
-.rule-badge.one-time{background:rgba(34,211,238,.12);color:var(--accent2)}
-.rule-badge.archived{background:rgba(139,143,168,.14);color:var(--muted)}
-.rule-category{font-size:.86rem;margin:10px 0}
-.rule-note{color:var(--muted);font-size:.82rem;line-height:1.4;margin-bottom:10px;white-space:pre-wrap;overflow-wrap:anywhere}
-.rule-actions{justify-content:flex-end}
-.rule-actions .danger{color:var(--red)}
-.rules-pager{display:flex;justify-content:center;align-items:center;gap:12px;margin:18px 0;color:var(--muted);font-size:.85rem}
-.rules-empty{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:32px;text-align:center;color:var(--muted)}
 @media(max-width:640px){
   #user-header{flex-wrap:wrap}
   #user-header .header-actions{flex-wrap:wrap}
@@ -636,10 +625,6 @@ body[data-role=read] #tag-modal .cat-row-actions,body[data-role=read] #tag-modal
   .intake-row{grid-template-columns:1fr}
   .review-queue{padding:12px}
   #history-table{display:block;overflow-x:auto}
-  .rules-heading{display:block}
-  .rules-heading .btn{margin-top:12px}
-  .rules-toolbar input{width:100%}
-  .rule-actions{justify-content:flex-start}
 }
 </style>
 </head>
@@ -669,7 +654,6 @@ body[data-role=read] #tag-modal .cat-row-actions,body[data-role=read] #tag-modal
     <button class="btn" data-destination="import" onclick="navigateTo('import')">Import</button>
     <button class="btn" data-destination="review" onclick="navigateTo('review')">Review</button>
     <button class="btn" data-destination="analyze" onclick="navigateTo('analyze')">Analyze</button>
-    <button class="btn" id="rules-nav-btn" data-destination="rules" onclick="navigateTo('rules')">Rules</button>
     <button class="btn" id="access-nav-btn" data-destination="access" onclick="navigateTo('access')" hidden>Access</button>
     <span class="role-label" id="role-label"></span>
   </nav>
@@ -836,16 +820,18 @@ body[data-role=read] #tag-modal .cat-row-actions,body[data-role=read] #tag-modal
   </div>
 
   <section id="review-queue" class="review-queue" aria-labelledby="review-queue-title" hidden>
-    <h2 id="review-queue-title">Needs review</h2>
-    <p id="review-progress" class="review-meta" role="status" aria-live="polite"></p>
-    <div id="review-item"></div>
-    <p id="review-reason" class="review-reason"></p>
-    <div class="review-actions">
-      <button class="btn" id="review-prev" onclick="moveReview(-1)" aria-label="Previous review item">← Previous</button>
-      <button class="btn" id="review-next" onclick="moveReview(1)" aria-label="Next review item">Next →</button>
-      <button class="btn" id="review-edit" onclick="editReviewItem()">Choose category</button>
+    <div class="review-head">
+      <div>
+        <h2 id="review-queue-title">Needs review</h2>
+        <p id="review-progress" class="review-meta" role="status" aria-live="polite"></p>
+      </div>
+      <div class="review-actions">
+        <button class="btn" id="review-guide-btn" onclick="openGuideDialog()">Categorization guide</button>
+        <button class="btn" id="review-accept-all" onclick="acceptAllReviews()">Accept all on this page</button>
+      </div>
     </div>
-  <p class="review-meta">Use ← and → outside text fields. Selection below applies only to checked rows on the current page.</p>
+    <p class="review-meta">Claude categorized and tagged these from your past choices but wasn't sure. Accept keeps them, Reject removes every tag, or change the category and tags first. Whatever you decide teaches future imports.</p>
+    <div id="review-list" class="review-list" aria-live="polite"></div>
   </section>
 
   <!-- Transaction table -->
@@ -866,7 +852,7 @@ body[data-role=read] #tag-modal .cat-row-actions,body[data-role=read] #tag-modal
       <span id="page-info-top"></span>
       <button id="next-btn-top" onclick="changePage(1)">Next ›</button>
     </div>
-    <table>
+    <table id="tx-table">
       <thead>
         <tr>
           <th class="col-check"><input type="checkbox" id="select-all-cb" aria-label="Select all visible transactions on this page" onchange="toggleSelectAll(this.checked)"></th>
@@ -889,28 +875,6 @@ body[data-role=read] #tag-modal .cat-row-actions,body[data-role=read] #tag-modal
   </div>
 
 </div><!-- /main -->
-
-<section id="rules-page" class="main rules-page" hidden aria-labelledby="rules-title">
-  <div class="rules-heading">
-    <div>
-      <h2 id="rules-title">Transaction category rules</h2>
-      <p>Review your reusable category examples and one-time corrections. These are based on actual transactions; they are not exact merchant matchers.</p>
-    </div>
-    <button class="btn" onclick="closeRulesPage()">← Back to spending</button>
-  </div>
-  <button class="btn" id="rules-guide-btn" onclick="openGuideDialog()">Edit categorization guide</button>
-  <div class="rules-toolbar">
-    <input id="rules-search" type="search" maxlength="200" placeholder="Search description, account, category, or note…" aria-label="Search category rules" oninput="searchCorrections()">
-    <div class="rules-tabs" role="group" aria-label="Correction type">
-      <button class="btn active" data-kind="reusable" aria-pressed="true" onclick="selectCorrectionKind('reusable')">Reusable <span class="rules-count" id="rules-count-reusable"></span></button>
-      <button class="btn" data-kind="one-time" aria-pressed="false" onclick="selectCorrectionKind('one-time')">One-time <span class="rules-count" id="rules-count-one-time"></span></button>
-      <button class="btn" data-kind="archived" aria-pressed="false" onclick="selectCorrectionKind('archived')">Archived <span class="rules-count" id="rules-count-archived"></span></button>
-    </div>
-  </div>
-  <p id="rules-explainer" class="rules-explainer"></p>
-  <div id="rules-list" class="rules-list" aria-live="polite"></div>
-  <div id="rules-pager" class="rules-pager"></div>
-</section>
 
 <!-- Bulk action bar -->
 <div id="bulk-bar">
@@ -1002,32 +966,24 @@ body[data-role=read] #tag-modal .cat-row-actions,body[data-role=read] #tag-modal
 
 <dialog id="guide-dialog" class="category-dialog" aria-labelledby="guide-title">
   <h2 id="guide-title">Categorization guide</h2>
-  <p class="help">Describe what your categories mean and any exceptions. This guide and relevant manual examples help categorize future imports. Existing transactions stay as they are.</p>
+  <p class="help">Optional. Imports are categorized mainly from how you categorized similar transactions before; use this for anything that history cannot show, such as what a category means. Existing transactions stay as they are.</p>
   <label for="category-guide">Your instructions</label>
   <textarea id="category-guide" rows="10" maxlength="12000" placeholder="For example: Groceries covers food for home. Restaurant delivery belongs in Dining. Amazon purchases can have different purposes; ask me to review unclear ones."></textarea>
   <p id="guide-tags" class="help"></p>
-  <p class="help">The guide and up to six relevant manual examples per transaction are sent to Anthropic (Claude) during categorization. One-time corrections are excluded from examples.</p>
+  <p class="help">The guide and up to eight similar transactions you categorized before are sent to Anthropic (Claude) with each imported transaction.</p>
   <p id="guide-error" class="help" role="alert" style="color:var(--red)" hidden></p>
   <div class="dialog-actions"><button class="btn" id="guide-close-btn" onclick="document.getElementById('guide-dialog').close()">Close</button><button class="btn" id="save-guide-btn" onclick="saveGuide()">Save guide</button></div>
 </dialog>
 
 <dialog id="correction-dialog" class="category-dialog" aria-labelledby="correction-title">
-  <h2 id="correction-title">Review category</h2>
+  <h2 id="correction-title">Edit category</h2>
   <p id="correction-transaction"></p>
-  <p id="correction-reason" class="help"></p>
   <label for="correction-tag">Primary category</label>
   <input id="correction-tag" type="text" list="correction-tag-options" maxlength="200" placeholder="Choose or enter a category">
   <datalist id="correction-tag-options"></datalist>
   <p class="help" id="correction-empty-help">Leave blank to keep this transaction without a primary category.</p>
-  <fieldset><legend>Apply this correction</legend>
-    <label><input type="radio" name="correction-scope" value="transaction" checked> <span id="correction-one-label">Just this transaction</span></label>
-    <label><input type="radio" name="correction-scope" value="similar"> Use for similar transactions</label>
-  </fieldset>
-  <p class="help">“Use for similar transactions” makes this an example for future imports. The amount, account and your note help determine when it applies.</p>
-  <p class="help">Saving changes this source transaction's category now. Reusable examples and the guide affect future imports only; other existing transactions are not recategorized.</p>
-  <label for="correction-note">Why this category? <span class="help">(optional)</span></label>
-  <textarea id="correction-note" maxlength="1000" rows="3" placeholder="Explain the purpose or an exception the AI should remember."></textarea>
-  <div class="dialog-actions"><button class="btn" onclick="document.getElementById('correction-dialog').close()">Cancel</button><button class="btn" id="save-correction-btn" onclick="saveCorrection()">Save correction</button></div>
+  <p class="help">Future imports learn from the categories you set.</p>
+  <div class="dialog-actions"><button class="btn" onclick="document.getElementById('correction-dialog').close()">Cancel</button><button class="btn" id="save-correction-btn" onclick="saveCorrection()">Save category</button></div>
 </dialog>
 
 <dialog id="type-dialog" class="category-dialog" aria-labelledby="type-dialog-title">
@@ -1068,12 +1024,6 @@ body[data-role=read] #tag-modal .cat-row-actions,body[data-role=read] #tag-modal
   <div class="dialog-actions"><button class="btn" onclick="document.getElementById('intake-dialog').close()">Cancel</button><button class="btn" id="intake-confirm" onclick="confirmIntake()">Import files</button></div>
 </dialog>
 
-<dialog id="archive-correction-dialog" class="category-dialog" aria-labelledby="archive-correction-title">
-  <h2 id="archive-correction-title">Archive correction?</h2>
-  <p id="archive-correction-message"></p>
-  <p class="help">The transaction and its current category stay intact. You can restore this correction from the Archived tab.</p>
-  <div class="dialog-actions"><button class="btn" onclick="document.getElementById('archive-correction-dialog').close()">Cancel</button><button class="btn" id="confirm-archive-btn" onclick="confirmArchiveCorrection()">Archive correction</button></div>
-</dialog>
 
 <dialog id="amount-dialog" class="category-dialog" aria-labelledby="amount-dialog-title">
   <h2 id="amount-dialog-title">Review transaction sign</h2>
@@ -1120,9 +1070,6 @@ let uploadsList = [];  // accumulated paginated uploads for the history table
 let uploadsTotal = 0;  // total upload count from server
 let uploadNames = new Set();
 let txRequest = 0, statsRequest = 0, analyticsRequest = 0, uploadsRequest = 0;
-let reviewFocusId = null;
-let reviewIndex = 0;
-let reviewTotal = 0;
 let intakeFiles = [];
 let uploadInFlight = false;
 let typeTarget = null;
@@ -1198,7 +1145,7 @@ function showUserHeader(user) {
   document.getElementById('bulk-bar').hidden = user.role === 'read';
   document.getElementById('tag-new-input').disabled = user.role === 'read';
   document.getElementById('save-guide-btn').hidden = user.role === 'read';
-  document.getElementById('rules-guide-btn').textContent = user.role === 'read' ? 'View categorization guide' : 'Edit categorization guide';
+  document.getElementById('review-guide-btn').textContent = user.role === 'read' ? 'View categorization guide' : 'Categorization guide';
   document.getElementById('upload-zone').hidden = user.role === 'read';
   const wrap = document.getElementById('user-avatar-wrap');
   if (user.picture) {
@@ -1369,8 +1316,8 @@ function setViewStatus(s) {
   document.querySelectorAll('.status-tab').forEach(t =>
     { t.classList.toggle('active', t.dataset.status === s); t.setAttribute('aria-pressed', String(t.dataset.status === s)); });
   document.getElementById('review-queue').hidden = s !== 'review';
-  reviewFocusId = null;
-  reviewIndex = 0;
+  document.getElementById('tx-table').hidden = s === 'review';
+  reviewDrafts.clear();
   if (!document.getElementById('dashboard-page').hidden) {
     const destination = s === 'review' ? 'review' : 'analyze';
     history.replaceState(null, '', location.pathname + location.search + '#' + destination);
@@ -1400,7 +1347,7 @@ function setViewStatus(s) {
     bulkRestoreBtn.style.display = '';
     purgeBtn.style.display = '';
   } else {
-    hint.textContent = s === 'review' ? 'Uncertain suggestions are unassigned until reviewed. Other filters still apply; charts show all active spending.' : '';
+    hint.textContent = s === 'review' ? 'Filters still apply; charts show all active spending.' : '';
     actionsHeader.style.display = 'none';
     bulkDeleteBtn.style.display  = '';
     bulkRestoreBtn.style.display = 'none';
@@ -2030,7 +1977,6 @@ function openTransactionDetails(id) {
       `<div${wide ? ' class="wide"' : ''}><dt>${label}</dt><dd>${escHtml(String(value))}</dd></div>`).join('')}</dl>
     ${tx.needs_review ? `<section class="transaction-review" aria-label="Category review">
       <h3>Needs category review</h3>
-      <p>Suggested category: ${escHtml(tx.suggested_tag || 'None')}</p>
       <p>${escHtml(tx.categorization_reason || 'No explanation was supplied.')}</p>
     </section>` : ''}
     <p class="help">The amount uses its current sign. Its sign alone does not determine transaction type.${Number(tx.original_amount) !== Number(tx.amount) && tx.original_amount != null ? ' Its sign has been corrected.' : ''}</p>
@@ -2200,59 +2146,182 @@ function renderPagination(page, pages, total) {
   });
 }
 
+// ── Needs review ───────────────────────────────────────────────────────────────
+// Each card holds Claude's applied proposal as an editable draft. Accept saves
+// the draft as shown (edited or not); Reject clears every tag.
+let reviewDrafts = new Map();   // tx id → {primary, tags:[]}
+const reviewBusy = new Set();
+
+function reviewProposal(tx) {
+  // Rows queued before proposals were applied only carry a suggestion.
+  return {primary: tx.primary_tag || tx.suggested_tag || '', tags: [...(tx.tags || [])]};
+}
+
+function reviewDraft(tx) {
+  if (!reviewDrafts.has(tx.id)) reviewDrafts.set(tx.id, reviewProposal(tx));
+  return reviewDrafts.get(tx.id);
+}
+
+function reviewChanged(tx) {
+  const a = reviewProposal(tx), b = reviewDraft(tx);
+  return a.primary !== b.primary || [...a.tags].sort().join('\n') !== [...b.tags].sort().join('\n');
+}
+
 function renderReviewQueue(data) {
   const queue = document.getElementById('review-queue');
   if (viewStatus !== 'review') { queue.hidden = true; return; }
   queue.hidden = false;
-  reviewTotal = data.total;
   const rows = data.transactions || [];
-  if (!rows.length) {
-    document.getElementById('review-progress').textContent = 'No items need review with these filters.';
-    document.getElementById('review-item').textContent = '';
-    document.getElementById('review-reason').textContent = '';
-    ['review-prev','review-next','review-edit'].forEach(id => document.getElementById(id).disabled = true);
-    return;
-  }
-  let index = rows.findIndex(row => row.id === reviewFocusId);
-  if (index < 0) index = Math.min(reviewIndex, rows.length - 1);
-  reviewIndex = index;
-  const row = rows[index];
-  reviewFocusId = row.id;
-  const position = (data.page - 1) * data.per_page + index + 1;
-  document.getElementById('review-progress').textContent = `${position} of ${data.total} pending with current filters`;
-  document.getElementById('review-item').textContent = `${row.date} · ${row.description} · ${Number(row.amount).toLocaleString('en-US',{style:'currency',currency:'USD'})} · ${row.source || 'Unknown account'} · Suggested: ${row.suggested_tag || 'None'}`;
-  document.getElementById('review-reason').textContent = row.categorization_reason || 'No explanation was supplied.';
-  document.getElementById('review-prev').disabled = position <= 1;
-  document.getElementById('review-next').disabled = position >= data.total;
-  document.getElementById('review-edit').disabled = currentUser?.role === 'read';
-  document.getElementById('review-edit').textContent = currentUser?.role === 'read' ? 'View only' : 'Choose category';
+  const live = new Set(rows.map(r => r.id));
+  for (const id of reviewDrafts.keys()) if (!live.has(id)) reviewDrafts.delete(id);
+  document.getElementById('review-progress').textContent = data.total
+    ? `${data.total.toLocaleString()} to review with current filters${data.pages > 1 ? ` · page ${data.page} of ${data.pages}` : ''}`
+    : 'Nothing to review. Imports that match how you categorized before are filed automatically.';
+  document.getElementById('review-accept-all').disabled = !rows.length;
+  document.getElementById('review-list').innerHTML = rows.length
+    ? rows.map(reviewCard).join('')
+    : '<div class="review-empty">✓ All caught up</div>';
 }
 
-function moveReview(direction) {
-  if (viewStatus !== 'review' || !reviewTotal) return;
-  const next = reviewIndex + direction;
-  if (next >= 0 && next < currentTxs.length) {
-    reviewIndex = next;
-    reviewFocusId = currentTxs[next].id;
-    renderReviewQueue({transactions:currentTxs,total:reviewTotal,page:currentPage,per_page:pageSize});
-  } else if ((direction > 0 && currentPage < totalPages) || (direction < 0 && currentPage > 1)) {
-    currentPage += direction;
-    reviewIndex = direction > 0 ? 0 : 99;
-    reviewFocusId = null;
-    clearSelection();
-    loadTransactions();
+function reviewCard(tx) {
+  const draft = reviewDraft(tx);
+  const options = ['<option value="">No category</option>',
+    ...[...new Set([...tags.map(t => t.name), draft.primary].filter(Boolean))].sort((a, b) => a.localeCompare(b))
+      .map(name => `<option value="${escHtml(name)}" ${name === draft.primary ? 'selected' : ''}>${escHtml(name)}</option>`)].join('');
+  const original = new Set(reviewProposal(tx).tags);
+  const chips = draft.tags.map(tag => `<span class="tag-chip ${original.has(tag) ? '' : 'added'}">${escHtml(tag)}<button class="tag-chip-del" data-tag="${escHtml(tag)}" onclick="removeReviewTag(${tx.id},this.dataset.tag)" title="Remove tag" aria-label="Remove tag ${escHtml(tag)}">×</button></span>`).join('');
+  const changed = reviewChanged(tx);
+  const busy = reviewBusy.has(tx.id);
+  return `<article class="review-card ${busy ? 'busy' : ''}" data-review-id="${tx.id}">
+    <div class="review-card-top">
+      <strong>${escHtml(tx.description)}</strong>
+      <span class="review-card-amount">${displayAmount(tx.amount)}</span>
+    </div>
+    <div class="review-card-meta">${escHtml(tx.date)} · ${escHtml(tx.source || 'Unknown account')}</div>
+    <div class="review-tags">
+      <select aria-label="Category for ${escHtml(tx.description)}" onchange="setReviewPrimary(${tx.id},this.value)" ${currentUser?.role === 'read' ? 'disabled' : ''}>${options}</select>
+      ${chips}
+      ${currentUser?.role === 'read' ? '' : `<button class="tag-add-btn" onclick="startReviewTagAdd(${tx.id},this)" title="Add tag" aria-label="Add tag">+</button>`}
+    </div>
+    ${tx.categorization_reason ? `<div class="review-reason">${escHtml(tx.categorization_reason)}</div>` : ''}
+    <div class="review-actions">
+      <button class="btn reject" onclick="resolveReview(${tx.id},'reject')" ${busy ? 'disabled' : ''}>Reject</button>
+      ${changed ? `<button class="btn" onclick="resetReview(${tx.id})" ${busy ? 'disabled' : ''}>Undo changes</button>` : ''}
+      <button class="btn accept" onclick="resolveReview(${tx.id},'accept')" ${busy ? 'disabled' : ''}>${changed ? 'Save changes' : 'Accept'}</button>
+    </div>
+  </article>`;
+}
+
+function rerenderReviewCard(id) {
+  const tx = currentTxs.find(t => t.id === id);
+  const card = document.querySelector(`[data-review-id="${id}"]`);
+  if (tx && card) card.outerHTML = reviewCard(tx);
+}
+
+function setReviewPrimary(id, value) {
+  const tx = currentTxs.find(t => t.id === id);
+  if (!tx) return;
+  const draft = reviewDraft(tx);
+  draft.primary = value;
+  draft.tags = draft.tags.filter(t => t !== value);
+  rerenderReviewCard(id);
+}
+
+function removeReviewTag(id, tag) {
+  const tx = currentTxs.find(t => t.id === id);
+  if (!tx) return;
+  const draft = reviewDraft(tx);
+  draft.tags = draft.tags.filter(t => t !== tag);
+  rerenderReviewCard(id);
+}
+
+function resetReview(id) {
+  reviewDrafts.delete(id);
+  rerenderReviewCard(id);
+}
+
+function startReviewTagAdd(id, btn) {
+  const tx = currentTxs.find(t => t.id === id);
+  if (!tx) return;
+  const draft = reviewDraft(tx);
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.className = 'pill-select';
+  inp.placeholder = 'tag…';
+  inp.style.width = '110px';
+  btn.replaceWith(inp);
+  inp.focus();
+  let done = false;
+  const add = name => {
+    if (done) return;
+    done = true;
+    ac.closeDropdown();
+    name = (name || '').trim();
+    if (name && name !== draft.primary && !draft.tags.includes(name)) draft.tags.push(name);
+    rerenderReviewCard(id);
+  };
+  const ac = attachTagAutocomplete(inp, {exclude:[draft.primary, ...draft.tags].filter(Boolean), onPick:add});
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); add(inp.value); }
+    if (e.key === 'Escape') { add(''); }
+  }, true);
+  inp.addEventListener('blur', () => setTimeout(() => add(inp.value), 200));
+}
+
+async function resolveReview(id, action) {
+  const tx = currentTxs.find(t => t.id === id);
+  if (!tx || reviewBusy.has(id) || currentUser?.role === 'read') return;
+  const draft = reviewDraft(tx);
+  const body = action === 'reject' ? {primary_tag:null, tags:[]} : {primary_tag:draft.primary || null, tags:draft.tags};
+  reviewBusy.add(id);
+  rerenderReviewCard(id);
+  try {
+    await api(`/api/transactions/${id}/review`, {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(body)});
+    reviewDrafts.delete(id);
+    document.querySelector(`[data-review-id="${id}"]`)?.remove();
+    currentTxs = currentTxs.filter(t => t.id !== id);
+    if (!currentTxs.length) await loadTransactions();
+    else updateReviewProgressAfterRemoval();
+    loadTags(); loadTotals();
+  } catch(e) {
+    showToast(action === 'reject' ? 'Could not reject' : 'Could not save', e.message, 'error');
+  } finally {
+    reviewBusy.delete(id);
+    rerenderReviewCard(id);
   }
 }
 
-function editReviewItem() { if (reviewFocusId && currentUser?.role !== 'read') openCorrection(reviewFocusId); }
+function updateReviewProgressAfterRemoval() {
+  const el = document.getElementById('review-progress');
+  const match = el.textContent.match(/^([\d,]+)/);
+  if (match) el.textContent = el.textContent.replace(match[1], Math.max(0, Number(match[1].replace(/,/g, '')) - 1).toLocaleString());
+}
 
-document.addEventListener('keydown', e => {
-  if (viewStatus !== 'review' || document.querySelector('dialog[open]') ||
-      /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.altKey || e.ctrlKey || e.metaKey) return;
-  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-    e.preventDefault(); moveReview(e.key === 'ArrowRight' ? 1 : -1);
+async function acceptAllReviews() {
+  if (currentUser?.role === 'read' || viewStatus !== 'review') return;
+  // Edited cards are saved as edited; the rest are accepted as proposed.
+  const edited = currentTxs.filter(tx => reviewDrafts.has(tx.id) && reviewChanged(tx));
+  const plain = currentTxs.filter(tx => !edited.includes(tx)).map(tx => tx.id);
+  const btn = document.getElementById('review-accept-all');
+  btn.disabled = true;
+  try {
+    for (const tx of edited) {
+      const draft = reviewDraft(tx);
+      await api(`/api/transactions/${tx.id}/review`, {method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({primary_tag:draft.primary || null, tags:draft.tags})});
+    }
+    if (plain.length) await api('/api/review/accept', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ids:plain})});
+    reviewDrafts.clear();
+    showToast('Accepted', `${edited.length + plain.length} transactions filed.`, 'success');
+  } catch(e) {
+    showToast('Could not accept all', e.message, 'error');
+  } finally {
+    btn.disabled = false;
+    await Promise.all([loadTags(), loadTotals(), loadTransactions()]);
   }
-});
+}
 
 // ── Date range presets ─────────────────────────────────────────────────────────
 function fmtDate(d) {
@@ -2662,10 +2731,8 @@ function tagsCell(t) {
   if (t.primary_tag || secondaryTags.length) {
     html += `<button class="tag-clear-all-btn" onclick="clearAllTagsFromTx(${t.id},this,event)" title="Remove all tags (this transaction only)" aria-label="Remove all tags (this transaction only)">&times;</button>`;
   }
-  html += `<button class="category-edit" onclick="openCorrection(${t.id})">${t.needs_review ? 'Review' : t.primary_tag ? 'Edit category' : 'Set category'}</button>`;
-  if (t.needs_review) {
-    html += `<span class="category-review">${t.suggested_tag ? `Suggestion: ${escHtml(t.suggested_tag)}. ` : ''}${escHtml(t.categorization_reason || 'Choose a category.')}</span>`;
-  }
+  html += `<button class="category-edit" onclick="openCorrection(${t.id})">${t.primary_tag ? 'Edit category' : 'Set category'}</button>`;
+  if (t.needs_review) html += `<span class="category-review">Needs review</span>`;
   return `<span class="tags-cell">${html}</span>`;
 }
 
@@ -2761,200 +2828,36 @@ async function saveGuide() {
   }
 }
 
-let correctionKind = 'reusable';
-let correctionOffset = 0;
-let managedCorrections = [];
-let correctionRequest = 0;
-let pendingArchive = null;
-const pendingRestores = new Set();
-const searchCorrections = debounce(() => { correctionOffset = 0; loadCorrections(); }, 250);
-
 window.addEventListener('hashchange', () => { if (currentUser) applyPageFromHash(); });
-
-function openRulesPage() {
-  navigateTo('rules');
-}
-
-function closeRulesPage() {
-  history.replaceState(null, '', location.pathname + location.search);
-  applyPageFromHash();
-}
 
 function applyPageFromHash() {
   closeTransactionDetails();
-  const requested = location.hash === '#category-rules' ? 'rules' : (location.hash.slice(1) || 'analyze');
+  // The old rules page link now lands on review.
+  const requested = location.hash === '#category-rules' ? 'review' : (location.hash.slice(1) || 'analyze');
   const destination = (requested === 'import' && currentUser?.role === 'read') ||
     (requested === 'access' && !currentUser?.is_owner) ? 'analyze' : requested;
-  const showingRules = destination === 'rules';
-  document.getElementById('dashboard-page').hidden = showingRules;
-  document.getElementById('rules-page').hidden = !showingRules;
   document.querySelectorAll('[data-destination]').forEach(btn => {
     const active = btn.dataset.destination === destination;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-current', active ? 'page' : 'false');
   });
-  if (showingRules) {
-    clearSelection();
-    loadCorrections();
-  } else {
-    correctionRequest++;
-    if (correctionTarget?.managed) {
-      document.getElementById('correction-dialog').close();
-      correctionTarget = null;
-    }
-    document.getElementById('archive-correction-dialog').close();
-    pendingArchive = null;
-    if (destination === 'review' && viewStatus !== 'review') {
-      setViewStatus('review');
-      document.getElementById('review-queue').scrollIntoView({block:'start'});
-    } else if (destination === 'import') {
-      document.getElementById('upload-zone').scrollIntoView({block:'start'});
-    } else if (destination === 'analyze') {
-      if (viewStatus === 'review') setViewStatus('active');
-      document.querySelector('.cards').scrollIntoView({block:'start'});
-    } else if (destination === 'access' && currentUser?.is_owner) {
-      openInviteModal();
-    }
+  if (destination === 'review' && viewStatus !== 'review') {
+    setViewStatus('review');
+    document.getElementById('review-queue').scrollIntoView({block:'start'});
+  } else if (destination === 'import') {
+    document.getElementById('upload-zone').scrollIntoView({block:'start'});
+  } else if (destination === 'analyze') {
+    if (viewStatus === 'review') setViewStatus('active');
+    document.querySelector('.cards').scrollIntoView({block:'start'});
+  } else if (destination === 'access' && currentUser?.is_owner) {
+    openInviteModal();
   }
 }
 
 function navigateTo(destination) {
   if (destination === 'access' && !currentUser?.is_owner) return;
-  const hash = destination === 'rules' ? 'category-rules' : destination;
-  if (location.hash === '#' + hash) applyPageFromHash();
-  else location.hash = hash;
-}
-
-function selectCorrectionKind(kind) {
-  correctionKind = kind;
-  correctionOffset = 0;
-  document.querySelectorAll('.rules-tabs [data-kind]').forEach(btn =>
-    { btn.classList.toggle('active', btn.dataset.kind === kind); btn.setAttribute('aria-pressed', String(btn.dataset.kind === kind)); });
-  loadCorrections();
-}
-
-async function loadCorrections() {
-  const request = ++correctionRequest;
-  const list = document.getElementById('rules-list');
-  list.innerHTML = '<div class="rules-empty">Loading corrections…</div>';
-  try {
-    const params = new URLSearchParams({kind:correctionKind,
-      search:document.getElementById('rules-search').value, limit:50, offset:correctionOffset});
-    const data = await api('/api/categorization-corrections?' + params);
-    if (request !== correctionRequest) return;
-    if (correctionOffset && correctionOffset >= data.total) {
-      correctionOffset = Math.max(0, Math.floor((data.total - 1) / 50) * 50);
-      return loadCorrections();
-    }
-    managedCorrections = data.corrections;
-    document.getElementById('rules-count-reusable').textContent = data.counts.reusable;
-    document.getElementById('rules-count-one-time').textContent = data.counts.one_time;
-    document.getElementById('rules-count-archived').textContent = data.counts.archived;
-    const descriptions = {
-      reusable:'These examples may help categorize future imports. Matching considers description, amount, charge or refund sign, account, and your note. Legacy examples have unknown original scope and can be edited or archived. Changes never rewrite other existing transactions.',
-      'one-time':'These corrections apply only to their source transactions and are never used as examples for future imports. Editing a correction can change its source transaction category or turn it into a reusable example.',
-      archived:'Archived corrections remain on their source transactions, but they are hidden from active lists and never used for future imports. Restore an entry to make its original scope active again.'
-    };
-    document.getElementById('rules-explainer').textContent = descriptions[correctionKind];
-    renderCorrections(data);
-  } catch (e) {
-    if (request === correctionRequest) {
-      list.innerHTML = `<div class="rules-empty" role="alert">Could not load corrections. <button class="btn" onclick="loadCorrections()">Retry</button></div>`;
-      document.getElementById('rules-pager').innerHTML = '';
-    }
-  }
-}
-
-function renderCorrections(data) {
-  const list = document.getElementById('rules-list');
-  if (!data.corrections.length) {
-    list.innerHTML = '<div class="rules-empty">No corrections in this view.</div>';
-  } else {
-    list.innerHTML = data.corrections.map(row => {
-      const scope = row.correction_scope === 'similar' ? 'Reusable example'
-        : row.correction_scope === 'transaction' ? 'One-time correction' : 'Legacy example · scope unknown';
-      const badgeClass = row.correction_archived ? 'archived' : row.correction_scope === 'transaction' ? 'one-time' : !row.correction_scope ? 'legacy' : '';
-      const amount = Number(row.amount).toLocaleString('en-US', {style:'currency',currency:'USD'});
-      const secondary = row.secondary_tags?.length ? `<span>Other tags: ${row.secondary_tags.map(escHtml).join(', ')}</span>` : '';
-      const actions = currentUser?.role === 'read' ? '' : row.correction_archived
-        ? `<button class="btn" onclick="restoreManagedCorrection(${row.id}, this)">Restore</button>`
-        : `<button class="btn" onclick="editManagedCorrection(${row.id})">Edit</button><button class="btn danger" onclick="archiveManagedCorrection(${row.id})">Archive</button>`;
-      return `<article class="rule-card">
-        <div class="rule-top"><div class="rule-description">${escHtml(row.description)}</div>
-          <span class="rule-badge ${badgeClass}">${row.correction_archived ? 'Archived · ' : ''}${scope}</span></div>
-        <div class="rule-details"><span>${escHtml(row.date)}</span><span>${escHtml(amount)}</span><span>${escHtml(row.source)}</span></div>
-        <div class="rule-category">Primary category: <strong>${row.primary_tag ? escHtml(row.primary_tag) : 'None'}</strong></div>
-        ${secondary ? `<div class="rule-details">${secondary}</div>` : ''}
-        ${row.correction_note ? `<div class="rule-note">${escHtml(row.correction_note)}</div>` : ''}
-        <div class="rule-actions">${actions}</div>
-      </article>`;
-    }).join('');
-  }
-  const end = Math.min(correctionOffset + data.corrections.length, data.total);
-  document.getElementById('rules-pager').innerHTML = `<button class="btn" onclick="changeCorrectionPage(-1)" ${correctionOffset === 0 ? 'disabled' : ''}>Previous</button>
-    <span>${data.total ? `${correctionOffset + 1}–${end} of ` : ''}${data.total} corrections</span>
-    <button class="btn" onclick="changeCorrectionPage(1)" ${end >= data.total ? 'disabled' : ''}>Next</button>`;
-}
-
-function changeCorrectionPage(direction) {
-  correctionOffset = Math.max(0, correctionOffset + direction * 50);
-  loadCorrections();
-  document.getElementById('rules-title').scrollIntoView();
-}
-
-function editManagedCorrection(id) { openCorrection(id, {managed:true}); }
-
-function archiveManagedCorrection(id) {
-  const row = managedCorrections.find(r => r.id === id);
-  if (!row) return;
-  pendingArchive = {id, revision:row.correction_revision};
-  document.getElementById('archive-correction-message').textContent = row.correction_scope === 'transaction'
-    ? `Archive the one-time correction for “${row.description}”? It will leave this transaction's category as it is.`
-    : `Archive the reusable example for “${row.description}”? It will no longer guide future imports.`;
-  document.getElementById('archive-correction-dialog').showModal();
-}
-
-async function confirmArchiveCorrection() {
-  if (!pendingArchive) return;
-  const {id, revision} = pendingArchive;
-  const btn = document.getElementById('confirm-archive-btn');
-  btn.disabled = true;
-  try {
-    await api(`/api/categorization-corrections/${id}?expected_revision=${revision}`, {method:'DELETE'});
-    document.getElementById('archive-correction-dialog').close();
-    pendingArchive = null;
-    showToast('Correction archived', 'The transaction category is unchanged. Restore it from the Archived tab.', 'success');
-    await loadCorrections();
-  } catch (e) {
-    if (e.status === 409) {
-      document.getElementById('archive-correction-dialog').close();
-      pendingArchive = null;
-      showToast('Correction changed', 'The list has been refreshed. Review the latest version before archiving.', 'warn');
-      await loadCorrections();
-    } else showToast('Could not archive correction', e.message, 'error');
-  }
-  finally { btn.disabled = false; }
-}
-
-async function restoreManagedCorrection(id, button) {
-  if (pendingRestores.has(id)) return;
-  const row = managedCorrections.find(r => r.id === id);
-  if (!row) return;
-  pendingRestores.add(id);
-  button.disabled = true;
-  try {
-    await api(`/api/categorization-corrections/${id}/restore?expected_revision=${row.correction_revision}`, {method:'POST'});
-    showToast('Correction restored', 'Its original scope is active again.', 'success');
-    await loadCorrections();
-  } catch (e) {
-    if (e.status === 409) {
-      showToast('Correction changed', 'The list has been refreshed. Review the latest version before restoring.', 'warn');
-      await loadCorrections();
-    } else showToast('Could not restore correction', e.message, 'error');
-  } finally {
-    pendingRestores.delete(id);
-    button.disabled = false;
-  }
+  if (location.hash === '#' + destination) applyPageFromHash();
+  else location.hash = destination;
 }
 
 let correctionTarget = null;
@@ -2963,21 +2866,14 @@ document.getElementById('correction-dialog').addEventListener('cancel', e => { i
 document.getElementById('correction-dialog').addEventListener('close', () => { if (!savingCorrection) correctionTarget = null; });
 function openCorrection(txId, options = {}) {
   if (savingCorrection || currentUser?.role === 'read') return;
-  const tx = options.managed ? managedCorrections.find(t => t.id === txId) : currentTxs.find(t => t.id === txId);
+  const tx = currentTxs.find(t => t.id === txId);
   const ids = options.ids || [txId];
   if (!options.ids && !tx) return;
-  correctionTarget = {ids, bulk:!!options.ids, managed:!!options.managed,
-                      revision:options.managed ? tx.correction_revision : null};
-  document.getElementById('correction-title').textContent = tx?.needs_review ? 'Review category' : 'Edit category';
+  correctionTarget = {ids, bulk:!!options.ids};
   document.getElementById('correction-transaction').textContent = options.ids
     ? `${ids.length} selected transactions` : `${tx.date} · ${tx.description} · $${Number(tx.amount).toFixed(2)} · ${tx.source}`;
-  document.getElementById('correction-reason').textContent = options.ids ? '' : tx.categorization_reason || '';
-  document.getElementById('correction-tag').value = options.tag !== undefined ? options.tag : tx?.suggested_tag || tx?.primary_tag || '';
+  document.getElementById('correction-tag').value = options.tag !== undefined ? options.tag : tx?.primary_tag || '';
   document.getElementById('correction-tag-options').innerHTML = tags.map(t => `<option value="${escHtml(t.name)}"></option>`).join('');
-  document.getElementById('correction-note').value = options.ids ? '' : tx.correction_note || '';
-  const scope = !options.ids && (tx.correction_scope === 'similar' || options.managed && tx.correction_scope === null) ? 'similar' : 'transaction';
-  document.querySelectorAll('[name=correction-scope]').forEach(r => r.checked = r.value === scope);
-  document.getElementById('correction-one-label').textContent = options.ids ? 'Only the selected transactions' : 'Just this transaction';
   document.getElementById('correction-empty-help').hidden = !!options.ids;
   document.getElementById('save-correction-btn').hidden = currentUser?.role === 'read';
   document.getElementById('correction-dialog').showModal();
@@ -2987,33 +2883,24 @@ async function saveCorrection() {
   if (!correctionTarget || savingCorrection || currentUser?.role === 'read') return;
   const tag = document.getElementById('correction-tag').value.trim();
   if (correctionTarget.bulk && !tag) { showToast('Choose a category for the selected transactions', '', 'warn'); return; }
-  const data = {correction_scope:document.querySelector('[name=correction-scope]:checked').value,
-                correction_note:document.getElementById('correction-note').value};
   const btn = document.getElementById('save-correction-btn');
   savingCorrection = true;
   btn.disabled = true;
   const cancelBtn = document.querySelector('#correction-dialog .dialog-actions button');
   cancelBtn.disabled = true;
   try {
-    const {ids, bulk, managed, revision} = correctionTarget;
+    const {ids, bulk} = correctionTarget;
     await api(bulk ? '/api/transactions/bulk-tag' : `/api/transactions/${ids[0]}/primary-tag`, {
       method:bulk ? 'POST' : 'PUT', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(bulk ? {...data, ids, tag, action:'set-primary'} : {...data, primary_tag:tag || null,
-        ...(managed ? {expected_correction_revision:revision} : {})})});
+      body:JSON.stringify(bulk ? {ids, tag, action:'set-primary'} : {primary_tag:tag || null})});
     document.getElementById('correction-dialog').close();
     correctionTarget = null;
     if (bulk) { document.getElementById('bulk-tag-input').value = ''; }
     clearSelection();
-    showToast('Category saved', data.correction_scope === 'similar' ? 'Saved as an example for future imports.' : 'Saved as a one-time correction.', 'success');
+    showToast('Category saved', 'Future imports will learn from it.', 'success');
     await Promise.all([loadTags(), loadTotals(), loadTransactions()]);
-    if (managed) await loadCorrections();
   } catch(e) {
-    if (e.status === 409) {
-      document.getElementById('correction-dialog').close();
-      correctionTarget = null;
-      showToast('Correction changed', 'The list has been refreshed. Review the latest version before editing.', 'warn');
-      await loadCorrections();
-    } else showToast('Could not save category', e.message, 'error');
+    showToast('Could not save category', e.message, 'error');
   }
   finally { savingCorrection = false; btn.disabled = false; cancelBtn.disabled = false; }
 }
@@ -3080,8 +2967,6 @@ async function clearAllTagsFromTx(txId, btn, evt) {
     tx.primary_tag = null;
     tx.primary_tag_implicit = [];
     tx.needs_review = false;
-    tx.correction_scope = 'transaction';
-    tx.correction_note = '';
     tx.suggested_tag = null;
     tx.categorization_reason = '';
     const td = btn.closest('td');
@@ -3114,8 +2999,6 @@ function applyFilters() {
   cancelMatchingExport('Filters changed. Start the export again.');
   clearLoadError();
   currentPage = 1;
-  reviewFocusId = null;
-  reviewIndex = 0;
   clearSelection();
   loadTotals();
   loadTransactions();
@@ -3128,8 +3011,6 @@ function scheduleSearch() {
   ++statsRequest;
   ++analyticsRequest;
   resetPeriodComparison(previousComparisonRange(new URLSearchParams(buildFilterParams())));
-  reviewFocusId = null;
-  reviewIndex = 0;
   clearSelection();
   debouncedApplyFilters();
 }
@@ -3187,8 +3068,6 @@ function changePageSize(value) {
   if (![25, 50, 100].includes(size) || size === pageSize) return;
   pageSize = size;
   currentPage = 1;
-  reviewFocusId = null;
-  reviewIndex = 0;
   clearSelection();
   loadTransactions();
 }
@@ -3197,8 +3076,6 @@ function changePage(delta) {
   const np = currentPage + delta;
   if (np < 1 || np > totalPages) return;
   currentPage = np;
-  reviewFocusId = null;
-  reviewIndex = 0;
   clearSelection();
   loadTransactions();
   window.scrollTo(0, document.querySelector('.filter-bar').offsetTop - 20);
