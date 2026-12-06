@@ -3427,8 +3427,19 @@ function bankItemStatus(item) {
   return 'Synced ' + escHtml(new Date(item.last_synced_at).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'}));
 }
 
+// Unsaved account edits, kept across the status poll's re-renders (every 3s while a sync runs).
+const bankDrafts = new Map();   // account id → {source, sync_from, enabled}
+function noteBankDraft(accountId) {
+  const row = document.getElementById(`bank-account-${accountId}`);
+  bankDrafts.set(accountId, {source: row.querySelector('.bank-source').value,
+    sync_from: row.querySelector('.bank-from').value, enabled: row.querySelector('.bank-enabled').checked});
+}
+
 function renderBankSync() {
   const el = document.getElementById('bank-sync');
+  const focused = el.contains(document.activeElement) && document.activeElement.closest('tr[id^=bank-account-]')
+    ? {row: document.activeElement.closest('tr').id, cls: document.activeElement.className,
+       start: document.activeElement.selectionStart, end: document.activeElement.selectionEnd} : null;
   const owner = !!bankSync.can_manage;
   const lock = owner ? '' : ' disabled';
   const sources = [...new Set([...(allSources || []), ...Object.keys(bankSync.statement_latest || {})])].sort();
@@ -3451,19 +3462,26 @@ function renderBankSync() {
           </div>
           <table class="bank-accounts">
             <thead><tr><th>Account</th><th>Source label</th><th>Import from</th><th>On</th><th></th></tr></thead>
-            <tbody>${item.accounts.map(a => `<tr id="bank-account-${a.id}">
+            <tbody>${item.accounts.map(acct => { const a = {...acct, ...(bankDrafts.get(acct.id) || {})}; return `<tr id="bank-account-${a.id}">
               <td>${escHtml(a.name)}${a.mask ? ` <span class="bank-mask">•••• ${escHtml(a.mask)}</span>` : ''}</td>
               <td><input class="bank-source" list="bank-source-list" value="${escHtml(a.source)}" maxlength="80"
-                    aria-label="Source label for ${escHtml(a.name)}" oninput="suggestBankStart(${a.id}, ${a.enabled})"${lock}></td>
-              <td><input class="bank-from" type="date" value="${escHtml(a.sync_from)}" aria-label="Import from date for ${escHtml(a.name)}"${lock}></td>
-              <td><input class="bank-enabled" type="checkbox" ${a.enabled ? 'checked' : ''} aria-label="Import ${escHtml(a.name)}"${lock}></td>
+                    aria-label="Source label for ${escHtml(a.name)}" oninput="suggestBankStart(${a.id}, ${acct.enabled}); noteBankDraft(${a.id})"${lock}></td>
+              <td><input class="bank-from" type="date" value="${escHtml(a.sync_from)}" aria-label="Import from date for ${escHtml(a.name)}" oninput="noteBankDraft(${a.id})"${lock}></td>
+              <td><input class="bank-enabled" type="checkbox" ${a.enabled ? 'checked' : ''} aria-label="Import ${escHtml(a.name)}" onchange="noteBankDraft(${a.id})"${lock}></td>
               <td>${owner ? `<button class="btn" onclick="saveBankAccount(${a.id})">Save</button>` : ''}</td>
-            </tr>`).join('')}</tbody>
+            </tr>`; }).join('')}</tbody>
           </table>
         </div>`).join('')}
       <p class="bank-note">Each account imports posted transactions dated on or after its “Import from” date, under the source label you choose. A charge that is also on an uploaded statement for the same source is counted once: the copy that arrives second is filed under Deduped, where you can restore it.</p>
       ${owner ? `<button class="btn bank-connect" onclick="openPlaidLink()">+ Connect a bank</button>` : ''}
     </details>`;
+  if (focused) {
+    const input = document.getElementById(focused.row)?.querySelector('.' + focused.cls.split(' ')[0]);
+    if (input) {
+      input.focus();
+      if (input.type === 'text' && focused.start != null) input.setSelectionRange(focused.start, focused.end);
+    }
+  }
 }
 
 // Until an account is switched on, follow the chosen source: start the day after its last statement row.
@@ -3485,10 +3503,18 @@ async function saveBankAccount(accountId) {
     enabled: row.querySelector('.bank-enabled').checked,
   };
   if (!body.source || !body.sync_from) { showToast('Not saved', 'Enter a source label and a start date.', 'error'); return; }
+  let saved;
   try {
-    const saved = await api(`/api/plaid/accounts/${accountId}`, {...JSON_POST(body), method: 'PUT'});
+    saved = await api(`/api/plaid/accounts/${accountId}`, {...JSON_POST(body), method: 'PUT'});
+    bankDrafts.delete(accountId);
+  } catch (e) { showToast('Not saved', bankError(e), 'error'); loadBankSync(); return; }
+  try {
     await startBankSync(saved.item_id);
-  } catch (e) { showToast('Not saved', bankError(e), 'error'); }
+    showToast('Account saved', `Importing as “${body.source}”.`, 'success');
+  } catch (e) {
+    // The settings are stored; only the follow-up sync didn't start (one may already be running).
+    showToast('Account saved', `Sync not started: ${bankError(e)}`, 'warn');
+  }
   loadBankSync();
 }
 
