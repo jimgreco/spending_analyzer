@@ -3295,10 +3295,13 @@ def get_uploads(user: dict = Depends(get_current_user), limit: int = 25, offset:
             """, (uid, limit, offset))
             uploads = [dict(r) for r in cur.fetchall()]
             # Lightweight dropdown data (all uploads)
+            # Every issuer imported, by statement upload or bank sync.
             cur.execute("""
-                SELECT DISTINCT source FROM uploaded_files
-                WHERE user_id=%s AND source IS NOT NULL ORDER BY source
-            """, (uid,))
+                SELECT source FROM uploaded_files WHERE user_id=%s AND source IS NOT NULL AND source <> ''
+                UNION
+                SELECT DISTINCT source FROM transactions WHERE user_id=%s AND source IS NOT NULL AND source <> ''
+                ORDER BY source
+            """, (uid, uid))
             all_sources = [r["source"] for r in cur.fetchall()]
             cur.execute("""
                 SELECT DISTINCT card_last4, source FROM uploaded_files
@@ -3401,6 +3404,53 @@ def rename_upload(body: UploadRename, user: dict = Depends(require_edit)):
                 (new, uid, old))
             updated = cur.rowcount
     return {"ok": True, "old_name": old, "new_name": new, "updated": updated}
+
+class SourceRename(BaseModel):
+    from_source: str = Field(min_length=1, max_length=100)
+    to_source: str = Field(min_length=1, max_length=100)
+
+
+@app.post("/api/sources/rename")
+def rename_source(body: SourceRename, user: dict = Depends(require_edit)):
+    """Move everything filed under one issuer to another (a new name, or an
+    existing issuer to merge into): transactions of every status, statement
+    uploads, and connected bank accounts so future syncs use the new name."""
+    old, new = body.from_source.strip(), body.to_source.strip()
+    if not old or not new:
+        raise HTTPException(400, "Issuer cannot be empty")
+    uid = user["id"]
+    with db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE transactions SET source=%s WHERE user_id=%s AND source=%s", (new, uid, old))
+            moved = cur.rowcount
+            cur.execute("UPDATE uploaded_files SET source=%s WHERE user_id=%s AND source=%s", (new, uid, old))
+            uploads = cur.rowcount
+            cur.execute("""UPDATE plaid_accounts a SET source=%s FROM plaid_items i
+                WHERE i.id=a.item_id AND i.user_id=%s AND a.source=%s""", (new, uid, old))
+            accounts = cur.rowcount
+    if not (moved or uploads or accounts):
+        raise HTTPException(404, "No transactions with that issuer")
+    return {"ok": True, "source": new, "transactions": moved, "uploads": uploads, "bank_accounts": accounts}
+
+
+class BulkSourceUpdate(BaseModel):
+    ids: List[int] = Field(min_length=1, max_length=1000)
+    source: str = Field(min_length=1, max_length=100)
+
+
+@app.post("/api/transactions/bulk-source")
+def bulk_set_source(body: BulkSourceUpdate, user: dict = Depends(require_edit)):
+    """Set the issuer on selected transactions only."""
+    source = body.source.strip()
+    if not source:
+        raise HTTPException(400, "Issuer cannot be empty")
+    with db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE transactions SET source=%s WHERE user_id=%s AND id=ANY(%s)",
+                        (source, user["id"], body.ids))
+            updated = cur.rowcount
+    return {"ok": True, "updated": updated, "source": source}
+
 
 class UploadSourceUpdate(BaseModel):
     filename: str

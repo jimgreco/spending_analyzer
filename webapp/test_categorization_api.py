@@ -58,6 +58,53 @@ class CategorizationApiTests(unittest.TestCase):
                     (owner or self.uid,key,tag,manual,scope,review,status))
                 return cur.fetchone()[0]
 
+    def test_issuer_filter_lists_bank_synced_and_uploaded_sources(self):
+        synced=self.insert(key='synced')
+        foreign=self.insert(owner=self.other,key='foreign')
+        with app.db() as conn:
+            with conn.cursor() as cur:
+                cur.execute("UPDATE transactions SET source='Chase Checking' WHERE id=%s",(synced,))
+                cur.execute("UPDATE transactions SET source='Other Bank' WHERE id=%s",(foreign,))
+                cur.execute("INSERT INTO uploaded_files(user_id,filename,file_hash,source) VALUES(%s,'a.pdf','h1','Amex')",(self.uid,))
+        sources=self.client.get('/api/uploads').json()['all_sources']
+        self.assertEqual(sources,['Amex','Chase Checking'])
+
+    def sources_of(self, *ids):
+        with app.db() as conn:
+            with conn.cursor() as cur:
+                cur.execute('SELECT id, source FROM transactions WHERE id=ANY(%s)',(list(ids),))
+                return dict(cur.fetchall())
+
+    def test_rename_issuer_moves_rows_uploads_and_bank_accounts(self):
+        wrong=self.insert(key='wrong')
+        deleted=self.insert(key='deleted',status='deleted')
+        foreign=self.insert(owner=self.other,key='foreign')
+        with app.db() as conn:
+            with conn.cursor() as cur:
+                cur.execute("INSERT INTO uploaded_files(user_id,filename,file_hash,source) VALUES(%s,'a.pdf','h1','Example card')",(self.uid,))
+                cur.execute("INSERT INTO plaid_items(user_id,item_id,access_token,institution_name) VALUES(%s,'item-x','tok','Bank') RETURNING id",(self.uid,))
+                cur.execute("""INSERT INTO plaid_accounts(item_id,account_id,name,source,sync_from)
+                    VALUES(%s,'acct-x','Checking','Example card','2026-01-01')""",(cur.fetchone()[0],))
+        r=self.client.post('/api/sources/rename',json={'from_source':'Example card','to_source':' Chase '})
+        self.assertEqual(r.status_code,200,r.text)
+        self.assertEqual((r.json()['transactions'],r.json()['uploads'],r.json()['bank_accounts']),(2,1,1))
+        self.assertEqual(self.sources_of(wrong,deleted,foreign),{wrong:'Chase',deleted:'Chase',foreign:'Example card'})
+        with app.db() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT source FROM plaid_accounts WHERE account_id='acct-x'")
+                self.assertEqual(cur.fetchone()[0],'Chase')
+        self.assertEqual(self.client.post('/api/sources/rename',json={'from_source':'Nope','to_source':'X'}).status_code,404)
+        self.user['role']='read'
+        self.assertEqual(self.client.post('/api/sources/rename',json={'from_source':'Chase','to_source':'X'}).status_code,403)
+
+    def test_set_issuer_on_selected_transactions_only(self):
+        a,b=self.insert(key='a'),self.insert(key='b')
+        foreign=self.insert(owner=self.other,key='foreign')
+        r=self.client.post('/api/transactions/bulk-source',json={'ids':[a,foreign],'source':'Amex'})
+        self.assertEqual(r.json()['updated'],1)
+        self.assertEqual(self.sources_of(a,b,foreign),{a:'Amex',b:'Example card',foreign:'Example card'})
+        self.assertEqual(self.client.post('/api/transactions/bulk-source',json={'ids':[a],'source':'  '}).status_code,400)
+
     def test_guide_persistence_owner_scope_and_read_only_permissions(self):
         self.assertEqual(self.client.get('/api/categorization-guide').json(),{'guide':''})
         self.assertEqual(self.client.put('/api/categorization-guide',json={'guide':' Food for home. '}).status_code,200)

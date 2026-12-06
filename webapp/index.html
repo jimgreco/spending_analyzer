@@ -569,7 +569,7 @@ td.import-file{color:var(--muted);font-size:.78rem;max-width:140px;
 body[data-role=read] #bulk-bar,body[data-role=read] #upload-zone,body[data-role=read] #select-all-cb,
 body[data-role=read] #tx-body input[type=checkbox],body[data-role=read] .tag-chip-del,
 body[data-role=read] .tag-add-btn,body[data-role=read] .tag-clear-all-btn,
-body[data-role=read] .category-edit,body[data-role=read] #history-table button,
+body[data-role=read] .category-edit,body[data-role=read] #bulk-issuer-btn,body[data-role=read] #history-table button,
 body[data-role=read] #history-table .import-name-text,body[data-role=read] #history-table .import-source-tag,
 body[data-role=read] #tag-modal .cat-row-actions,body[data-role=read] #tag-modal .cat-add-row{display:none!important}
 .load-error{border:1px solid var(--red);background:rgba(239,68,68,.08);padding:10px 14px;border-radius:8px;margin:10px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -760,9 +760,10 @@ body[data-role=read] .review-card .review-actions,body[data-role=read] #review-a
   <!-- Filter bar -->
   <div class="filter-bar">
     <input type="search" id="search" aria-label="Search transaction descriptions" placeholder="🔍  Search description…" oninput="scheduleSearch()">
-    <select id="filter-source" onchange="applyFilters()">
+    <select id="filter-source" onchange="applyFilters(); updateIssuerRenameBtn()">
       <option value="">All Issuers</option>
     </select>
+    <button class="btn" id="issuer-rename-btn" hidden onclick="openIssuerDialog()" title="Move every transaction under this issuer to another issuer">Rename issuer</button>
     <select id="filter-tag" onchange="onTagDropdownChange()">
       <option value="">Add tag filter…</option>
     </select>
@@ -897,6 +898,7 @@ body[data-role=read] .review-card .review-actions,body[data-role=read] #review-a
     <button class="bulk-apply" onclick="applyBulkTag('add')">+ Tag</button>
     <button class="bulk-apply" style="background:rgba(239,68,68,.7)" onclick="applyBulkTag('remove')">− Tag</button>
     <button class="bulk-apply" style="background:rgba(99,102,241,.7)" onclick="applyBulkTag('set-primary')">Set Primary</button>
+    <button class="bulk-apply" id="bulk-issuer-btn" onclick="openIssuerDialog({bulk:true})">Set issuer</button>
   </div>
 </div>
 
@@ -975,6 +977,16 @@ body[data-role=read] .review-card .review-actions,body[data-role=read] #review-a
   <p class="help">The guide and up to eight similar transactions you categorized before are sent to Anthropic (Claude) with each imported transaction.</p>
   <p id="guide-error" class="help" role="alert" style="color:var(--red)" hidden></p>
   <div class="dialog-actions"><button class="btn" id="guide-close-btn" onclick="document.getElementById('guide-dialog').close()">Close</button><button class="btn" id="save-guide-btn" onclick="saveGuide()">Save guide</button></div>
+</dialog>
+
+<dialog id="issuer-dialog" class="category-dialog" aria-labelledby="issuer-dialog-title">
+  <h2 id="issuer-dialog-title">Rename issuer</h2>
+  <p id="issuer-dialog-help"></p>
+  <label for="issuer-dialog-input">New issuer</label>
+  <input id="issuer-dialog-input" type="text" list="issuer-dialog-options" maxlength="100" placeholder="Type a new name or pick an existing issuer">
+  <datalist id="issuer-dialog-options"></datalist>
+  <p class="help">Picking an existing issuer merges them.</p>
+  <div class="dialog-actions"><button class="btn" onclick="document.getElementById('issuer-dialog').close()">Cancel</button><button class="btn" id="issuer-dialog-save" onclick="saveIssuerDialog()">Save</button></div>
 </dialog>
 
 <dialog id="correction-dialog" class="category-dialog" aria-labelledby="correction-title">
@@ -2439,6 +2451,7 @@ function renderUploadHistory(uploads, apiData) {
   allSources = sources;
   sourceSel.innerHTML = '<option value="">All Issuers</option>' +
     sources.map(s => `<option ${s === curSource ? 'selected' : ''}>${escHtml(s)}</option>`).join('');
+  updateIssuerRenameBtn();
 
   // Populate card filter dropdown — dedupe by last4, show source of first match
   const cardSel = document.getElementById('filter-card');
@@ -3854,6 +3867,67 @@ async function applyBulkTag(action) {
     loadTotals();
     loadTransactions();
   } catch(e) { showToast('Update failed', e.message, 'error'); }
+}
+
+// ── Reassign issuers ───────────────────────────────────────────────────────────
+function updateIssuerRenameBtn() {
+  document.getElementById('issuer-rename-btn').hidden =
+    !document.getElementById('filter-source').value || currentUser?.role === 'read';
+}
+
+let issuerTarget = null;   // {from} to rename an issuer, or {ids} to set it on selected rows
+function openIssuerDialog({bulk = false} = {}) {
+  if (currentUser?.role === 'read') return;
+  const from = document.getElementById('filter-source').value;
+  if (bulk ? !selectedIds.size : !from) return;
+  issuerTarget = bulk ? {ids: [...selectedIds]} : {from};
+  const n = selectedIds.size;
+  document.getElementById('issuer-dialog-title').textContent = bulk ? 'Set issuer' : 'Rename issuer';
+  document.getElementById('issuer-dialog-help').textContent = bulk
+    ? `Change the issuer on ${n} selected transaction${n !== 1 ? 's' : ''}.`
+    : `Move every transaction, statement upload and connected bank account filed under “${from}” to another issuer.`;
+  const input = document.getElementById('issuer-dialog-input');
+  input.value = bulk ? '' : from;
+  document.getElementById('issuer-dialog-options').innerHTML =
+    allSources.filter(s => bulk || s !== from).map(s => `<option value="${escHtml(s)}"></option>`).join('');
+  document.getElementById('issuer-dialog').showModal();
+  input.select();
+}
+
+document.getElementById('issuer-dialog-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); saveIssuerDialog(); }
+});
+
+async function saveIssuerDialog() {
+  const target = issuerTarget;
+  const to = document.getElementById('issuer-dialog-input').value.trim();
+  if (!target || !to) return;
+  if (target.from === to) { document.getElementById('issuer-dialog').close(); return; }
+  const btn = document.getElementById('issuer-dialog-save');
+  btn.disabled = true;
+  try {
+    if (target.ids) {
+      const r = await api('/api/transactions/bulk-source', {...JSON_POST({ids: target.ids, source: to})});
+      showToast('Issuer updated', `${r.updated} transaction${r.updated !== 1 ? 's' : ''} now under ${to}.`, 'success');
+      clearSelection();
+    } else {
+      const r = await api('/api/sources/rename', {...JSON_POST({from_source: target.from, to_source: to})});
+      const extra = r.bank_accounts ? ` Bank sync will import under ${to} from now on.` : '';
+      showToast('Issuer renamed', `${r.transactions} transaction${r.transactions !== 1 ? 's' : ''} moved to ${to}.${extra}`, 'success');
+      // Keep the filter on the same rows under their new name.
+      const sel = document.getElementById('filter-source');
+      if (![...sel.options].some(o => o.value === to)) sel.add(new Option(to, to));
+      sel.value = to;
+    }
+    document.getElementById('issuer-dialog').close();
+    issuerTarget = null;
+    await loadUploadHistory();
+    applyFilters();
+    loadTotals();
+    if (bankSync?.enabled) loadBankSync();
+  } catch (e) {
+    showToast('Issuer not changed', e.message, 'error');
+  } finally { btn.disabled = false; }
 }
 
 async function deleteSelected() {
