@@ -764,6 +764,7 @@ body[data-role=read] .review-card .review-actions,body[data-role=read] #review-a
       <option value="">All Issuers</option>
     </select>
     <button class="btn" id="issuer-rename-btn" hidden onclick="openIssuerDialog()" title="Move every transaction under this issuer to another issuer">Rename issuer</button>
+    <button class="btn" id="issuer-dedupe-btn" hidden onclick="dedupeIssuer()" title="File bank-synced rows that match a statement row (same date and amount) under Deduped">Dedupe synced</button>
     <select id="filter-tag" onchange="onTagDropdownChange()">
       <option value="">Add tag filter…</option>
     </select>
@@ -3871,8 +3872,27 @@ async function applyBulkTag(action) {
 
 // ── Reassign issuers ───────────────────────────────────────────────────────────
 function updateIssuerRenameBtn() {
-  document.getElementById('issuer-rename-btn').hidden =
-    !document.getElementById('filter-source').value || currentUser?.role === 'read';
+  const hide = !document.getElementById('filter-source').value || currentUser?.role === 'read';
+  document.getElementById('issuer-rename-btn').hidden = hide;
+  document.getElementById('issuer-dedupe-btn').hidden = hide;
+}
+
+async function dedupeIssuer() {
+  const source = document.getElementById('filter-source').value;
+  const btn = document.getElementById('issuer-dedupe-btn');
+  if (!source || btn.disabled || currentUser?.role === 'read') return;
+  btn.disabled = true;
+  try {
+    const check = await api('/api/sources/dedupe', JSON_POST({source}));
+    if (!check.pairs) { showToast('No duplicates', `No synced ${source} transaction matches a statement row on date and amount.`, 'success'); return; }
+    if (!confirm(`${check.pairs} bank-synced ${source} transaction${check.pairs !== 1 ? 's match' : ' matches'} a statement row with the same date and amount.\n\nKeep the statement rows and move the synced copies to Deduped? You can restore them from the Deduped tab.`)) return;
+    const r = await api('/api/sources/dedupe', JSON_POST({source, apply: true}));
+    showToast('Deduped', `${r.deduped} synced transaction${r.deduped !== 1 ? 's' : ''} moved to Deduped.`, 'success');
+    clearSelection();
+    await Promise.all([loadTotals(), loadTransactions()]);
+  } catch (e) {
+    showToast('Dedupe failed', e.message, 'error');
+  } finally { btn.disabled = false; }
 }
 
 let issuerTarget = null;   // {from} to rename an issuer, or {ids} to set it on selected rows

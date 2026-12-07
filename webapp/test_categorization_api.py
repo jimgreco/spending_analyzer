@@ -105,6 +105,40 @@ class CategorizationApiTests(unittest.TestCase):
         self.assertEqual(self.sources_of(a,b,foreign),{a:'Amex',b:'Example card',foreign:'Example card'})
         self.assertEqual(self.client.post('/api/transactions/bulk-source',json={'ids':[a],'source':'  '}).status_code,400)
 
+    def test_dedupe_issuer_pairs_synced_with_statement_rows(self):
+        def row(key, date, amount, source='Chase', status='active'):
+            with app.db() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("""INSERT INTO transactions(user_id,date,description,amount,source,dedup_key,status,primary_migration_status)
+                        VALUES(%s,%s,'COFFEE',%s,%s,%s,%s,'auto') RETURNING id""",(self.uid,date,amount,source,key,status))
+                    return cur.fetchone()[0]
+        stmt=row('stmt-1','2026-11-01',20)
+        synced=row('plaid:1','2026-11-01',20)
+        stmt2a,stmt2b=row('stmt-2a','2026-11-02',5),row('stmt-2b','2026-11-02',5)
+        twin_a,twin_b,twin_c=row('plaid:2a','2026-11-02',5),row('plaid:2b','2026-11-02',5),row('plaid:2c','2026-11-02',5)
+        other_day=row('plaid:3','2026-11-03',20)
+        other_issuer=row('plaid:4','2026-11-01',20,source='Amex')
+        with app.db() as conn:
+            with conn.cursor() as cur:
+                cur.execute("UPDATE transactions SET primary_tag_id=%s, manually_corrected=TRUE WHERE id=%s",(self.home,synced))
+        preview=self.client.post('/api/sources/dedupe',json={'source':'Chase'}).json()
+        self.assertEqual((preview['pairs'],preview['deduped']),(3,0))
+        self.assertEqual(self.client.post('/api/sources/dedupe',json={'source':'Chase','apply':True}).json()['deduped'],3)
+        with app.db() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id, status, dedup_of FROM transactions WHERE id=ANY(%s)",
+                            ([stmt,synced,stmt2a,stmt2b,twin_a,twin_b,twin_c,other_day,other_issuer],))
+                got={r[0]:(r[1],r[2]) for r in cur.fetchall()}
+                cur.execute("SELECT primary_tag_id FROM transactions WHERE id=%s",(stmt,))
+                self.assertEqual(cur.fetchone()[0],self.home)
+        self.assertEqual(got[synced],('deduped','stmt-1'))
+        self.assertEqual((got[twin_a],got[twin_b]),(('deduped','stmt-2a'),('deduped','stmt-2b')))
+        for kept in (stmt,stmt2a,stmt2b,twin_c,other_day,other_issuer):
+            self.assertEqual(got[kept],('active',None))
+        self.assertEqual(self.client.post('/api/sources/dedupe',json={'source':'Chase'}).json()['pairs'],0)
+        self.user['role']='read'
+        self.assertEqual(self.client.post('/api/sources/dedupe',json={'source':'Chase'}).status_code,403)
+
     def test_guide_persistence_owner_scope_and_read_only_permissions(self):
         self.assertEqual(self.client.get('/api/categorization-guide').json(),{'guide':''})
         self.assertEqual(self.client.put('/api/categorization-guide',json={'guide':' Food for home. '}).status_code,200)
