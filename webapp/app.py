@@ -3433,6 +3433,59 @@ def rename_source(body: SourceRename, user: dict = Depends(require_edit)):
     return {"ok": True, "source": new, "transactions": moved, "uploads": uploads, "bank_accounts": accounts}
 
 
+class SourceDedupe(BaseModel):
+    source: str = Field(min_length=1, max_length=100)
+    apply: bool = False
+
+
+@app.post("/api/sources/dedupe")
+def dedupe_source(body: SourceDedupe, user: dict = Depends(require_edit)):
+    """Pair bank-synced rows with statement rows of the same issuer, date and
+    amount. The statement row stays; the synced copy is filed under Deduped,
+    where it can be restored. With apply false, only counts the pairs.
+    Several identical charges on one day pair one-to-one, oldest first."""
+    source = body.source.strip()
+    uid = user["id"]
+    with db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                WITH ranked AS (
+                    SELECT t.id, t.dedup_key, t.date, COALESCE(t.original_amount, t.amount) AS amt,
+                           left(t.dedup_key, 6) = 'plaid:' AS synced,
+                           ROW_NUMBER() OVER (PARTITION BY t.date, COALESCE(t.original_amount, t.amount),
+                                              left(t.dedup_key, 6) = 'plaid:' ORDER BY t.id) AS n
+                    FROM transactions t
+                    WHERE t.user_id=%s AND t.source=%s AND t.status='active'
+                      -- A statement row that already absorbed a synced copy is not offered again.
+                      AND NOT EXISTS (SELECT 1 FROM transactions o WHERE o.user_id=t.user_id
+                          AND o.dedup_of=t.dedup_key AND left(o.dedup_key, 6) = 'plaid:'))
+                SELECT b.id, s.id, s.dedup_key FROM ranked b
+                JOIN ranked s ON s.date=b.date AND s.amt=b.amt AND s.n=b.n AND NOT s.synced
+                WHERE b.synced ORDER BY b.id""", (uid, source))
+            pairs = cur.fetchall()
+            if not body.apply:
+                return {"ok": True, "pairs": len(pairs), "deduped": 0}
+            deduped = 0
+            for synced_id, statement_id, statement_key in pairs:
+                # Keep categorization done on the synced copy if the statement row has none.
+                cur.execute("""UPDATE transactions s SET primary_tag_id=b.primary_tag_id,
+                        manually_corrected=b.manually_corrected, needs_review=b.needs_review,
+                        suggested_tag_id=b.suggested_tag_id, categorization_reason=b.categorization_reason
+                    FROM transactions b
+                    WHERE s.id=%s AND b.id=%s AND s.primary_tag_id IS NULL AND b.primary_tag_id IS NOT NULL
+                      AND NOT EXISTS (SELECT 1 FROM transaction_tags WHERE transaction_id=s.id)""",
+                    (statement_id, synced_id))
+                if cur.rowcount:
+                    cur.execute("""INSERT INTO transaction_tags (transaction_id, tag_id)
+                        SELECT %s, tag_id FROM transaction_tags WHERE transaction_id=%s
+                        ON CONFLICT DO NOTHING""", (statement_id, synced_id))
+                cur.execute("""UPDATE transactions SET status='deduped', dedup_of=%s,
+                        correction_revision=correction_revision+1
+                    WHERE id=%s AND user_id=%s AND status='active'""", (statement_key, synced_id, uid))
+                deduped += cur.rowcount
+    return {"ok": True, "pairs": len(pairs), "deduped": deduped}
+
+
 class BulkSourceUpdate(BaseModel):
     ids: List[int] = Field(min_length=1, max_length=1000)
     source: str = Field(min_length=1, max_length=100)
