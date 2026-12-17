@@ -118,7 +118,7 @@ Environment variables (set via EBS console or `eb setenv`):
 |-------|-------------|
 | `users` | `id`, `google_id` UNIQUE, `email`, `name` |
 | `transactions` | `id`, `user_id`, `date`, `description`, `amount`, `source`, `status` ('active'/'deleted'/'deduped'), `dedup_key`, `import_file` |
-| `tags` | `id`, `user_id`, `name`, `excluded_from_spending` — UNIQUE(user_id, name) |
+| `tags` | `id`, `user_id`, `name`, `excluded_from_spending`, `default_type` — UNIQUE(user_id, name) |
 | `transaction_tags` | `transaction_id`, `tag_id` — PK(transaction_id, tag_id) |
 | `uploaded_files` | `id`, `user_id`, `filename`, `file_hash`, `source`, `card_last4`, `tx_new`, `tx_dupes` |
 | `invited_users` | `id`, `email` UNIQUE, `role` ('read'/'edit') |
@@ -168,6 +168,7 @@ Environment variables (set via EBS console or `eb setenv`):
 | POST | `/api/tags` | Create — body: `{name}` |
 | PATCH | `/api/tags` | Rename — body: `{old_name, new_name}` |
 | PATCH | `/api/tags/exclusion` | Toggle excluded_from_spending — body: `{name, excluded}` |
+| PATCH | `/api/tags/default-type` | Set a tag's default type — body: `{name, default_type}` (`expense`/`refund`/`income`/`transfer`/null); re-types the user's rows at once |
 | DELETE | `/api/tags?name=` | Delete tag (cascades — removed from all transactions) |
 
 ### Uploads
@@ -304,6 +305,9 @@ DB migrations run on startup to retroactively clean existing records.
 
 ### Tag Exclusion
 A transaction is excluded from spending totals when its **primary tag**, or any ancestor reached through `tags.group_tag_id`, has `excluded_from_spending = TRUE`. Secondary tags in `transaction_tags` never exclude. The rule is the shared `SPENDING_EXCLUDED_SQL` / `SPENDING_INCLUDED_SQL` constants in `app.py`, used by `/api/stats`, `/api/analytics` (`_financial_ledger_rows`) and `/api/weekly-summary`; `SPENDING_ROOT_TAG_SQL` rolls a primary tag up to its top-level ancestor (or `Untagged`). `/api/transactions` and the CSV export still list excluded rows. Excluded tags are also filtered out of the `by_tag` stats results.
+
+### Default Type per Tag
+`transactions.type_source` is `manual` (a person chose the type, via `PUT /api/transactions/{id}/type` or any write of `transaction_type` without a source), `tag` (from the primary tag's `default_type`) or NULL. Trigger `trg_transaction_tag_default_type` re-types non-manual rows on insert and whenever `primary_tag_id`, `amount`, `transaction_type` or `type_source` changes; an Expense default types credits as Refund. Tag-level changes call `_apply_tag_default_types(cur, uid)`. Clearing a type by hand hands the row back to its tag. Schema upgrade 3 seeded defaults from tag names and exclusion (`SEED_TAG_DEFAULT_TYPES_SQL`) and backfilled.
 
 ### Deduplication
 `dedup_key = MD5(date|source|amount|normalized_description|seq)`. On upload, any transaction whose key already exists in the DB is inserted with `status='deduped'` rather than 'active'.

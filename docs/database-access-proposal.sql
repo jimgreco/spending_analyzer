@@ -84,6 +84,8 @@ REVOKE ALL ON SEQUENCE public.users_id_seq FROM PUBLIC;
 GRANT USAGE ON SEQUENCE public.users_id_seq TO spending_runtime;
 ALTER FUNCTION public.set_transaction_original_amount() OWNER TO spending_owner;
 REVOKE ALL ON FUNCTION public.set_transaction_original_amount() FROM PUBLIC;
+ALTER FUNCTION public.apply_tag_default_transaction_type() OWNER TO spending_owner;
+REVOKE ALL ON FUNCTION public.apply_tag_default_transaction_type() FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES FOR ROLE spending_owner REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 -- New tables/sequences get no default runtime grants; each migration grants its reviewed objects.
 -- Database/extension ownership and shared admin credentials are intentionally untouched.
