@@ -133,6 +133,7 @@
   },
   "runtime_function_execute": [],
   "owned_functions": [
+    "public.apply_tag_default_transaction_type()",
     "public.set_transaction_original_amount()"
   ],
   "extensions": [

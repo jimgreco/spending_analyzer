@@ -1,6 +1,6 @@
 {
   "app": "spending",
-  "version": 2,
+  "version": 3,
   "objects": [
     {
       "kind": "column",
@@ -181,6 +181,11 @@
       "kind": "column",
       "name": "plaid_items.user_id",
       "definition": "[\"integer\", true, null]"
+    },
+    {
+      "kind": "column",
+      "name": "tags.default_type",
+      "definition": "[\"text\", false, null]"
     },
     {
       "kind": "column",
@@ -419,6 +424,11 @@
     },
     {
       "kind": "column",
+      "name": "transactions.type_source",
+      "definition": "[\"text\", false, null]"
+    },
+    {
+      "kind": "column",
       "name": "transactions.type_updated_at",
       "definition": "[\"timestamp with time zone\", false, null]"
     },
@@ -634,6 +644,11 @@
     },
     {
       "kind": "constraint",
+      "name": "tags:CHECK ((default_type = ANY (ARRAY['expense'::text, 'income'::text, 'transfer'::text, 'refund'::text])))",
+      "definition": "true"
+    },
+    {
+      "kind": "constraint",
       "name": "tags:FOREIGN KEY (group_tag_id) REFERENCES tags(id) ON DELETE SET NULL",
       "definition": "true"
     },
@@ -714,6 +729,11 @@
     },
     {
       "kind": "constraint",
+      "name": "transactions:CHECK ((type_source = ANY (ARRAY['manual'::text, 'tag'::text])))",
+      "definition": "true"
+    },
+    {
+      "kind": "constraint",
       "name": "transactions:FOREIGN KEY (primary_tag_id) REFERENCES tags(id) ON DELETE SET NULL",
       "definition": "true"
     },
@@ -776,6 +796,11 @@
       "kind": "extension",
       "name": "plpgsql",
       "definition": "pg_catalog"
+    },
+    {
+      "kind": "function",
+      "name": "apply_tag_default_transaction_type()",
+      "definition": "CREATE OR REPLACE FUNCTION public.apply_tag_default_transaction_type()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n        DECLARE kind TEXT;\n        BEGIN\n            -- A type written without a source is a person's choice; writing\n            -- NULL hands the row back to its tag.\n            IF TG_OP = 'INSERT' THEN\n                IF NEW.transaction_type IS NOT NULL AND NEW.type_source IS NULL THEN\n                    NEW.type_source := 'manual';\n                END IF;\n            ELSIF NEW.transaction_type IS DISTINCT FROM OLD.transaction_type\n                  AND NEW.type_source IS NOT DISTINCT FROM OLD.type_source THEN\n                NEW.type_source := CASE WHEN NEW.transaction_type IS NULL THEN NULL ELSE 'manual' END;\n            END IF;\n            IF NEW.type_source = 'manual' THEN RETURN NEW; END IF;\n            SELECT CASE WHEN t.default_type = 'expense' AND NEW.amount < 0 THEN 'refund'\n                        ELSE t.default_type END\n              INTO kind FROM tags t WHERE t.id = NEW.primary_tag_id;\n            NEW.type_source := CASE WHEN kind IS NULL THEN NULL ELSE 'tag' END;\n            IF kind IS DISTINCT FROM NEW.transaction_type THEN\n                NEW.transaction_type := kind;\n                NEW.type_revision := NEW.type_revision + 1;\n                NEW.type_updated_at := NOW();\n            END IF;\n            RETURN NEW;\n        END;\n        $function$\n"
     },
     {
       "kind": "function",
@@ -1081,6 +1106,11 @@
       "kind": "trigger",
       "name": "transactions.trg_transaction_original_amount",
       "definition": "O:CREATE TRIGGER trg_transaction_original_amount BEFORE INSERT OR UPDATE ON public.transactions FOR EACH ROW EXECUTE FUNCTION set_transaction_original_amount()"
+    },
+    {
+      "kind": "trigger",
+      "name": "transactions.trg_transaction_tag_default_type",
+      "definition": "O:CREATE TRIGGER trg_transaction_tag_default_type BEFORE INSERT OR UPDATE OF primary_tag_id, amount, transaction_type, type_source ON public.transactions FOR EACH ROW EXECUTE FUNCTION apply_tag_default_transaction_type()"
     }
   ]
 }

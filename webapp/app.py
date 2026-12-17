@@ -597,6 +597,29 @@ def _initialize_legacy_schema_and_data():
         except Exception:
             raise RuntimeError("Local orphan assignment failed") from None
 
+# Upgrade 3's backfill: a first default for every tag, guessed from its name,
+# then Expense for any tag that counts toward spending. Excluded tags with no
+# telling name get none. Then every row not typed by hand takes its tag's type.
+SEED_TAG_DEFAULT_TYPES_SQL = """
+        WITH RECURSIVE chain AS (
+            SELECT id, id AS ancestor, group_tag_id FROM tags
+            UNION ALL
+            SELECT c.id, p.id, p.group_tag_id FROM chain c JOIN tags p ON p.id = c.group_tag_id
+        ), excluded AS (
+            SELECT DISTINCT c.id FROM chain c JOIN tags a ON a.id = c.ancestor
+            WHERE a.excluded_from_spending
+        )
+        UPDATE tags t SET default_type = CASE
+            WHEN lower(btrim(t.name)) IN ('transfer','transfers') THEN 'transfer'
+            WHEN lower(btrim(t.name)) IN ('income','salary','payroll','paycheck') THEN 'income'
+            WHEN lower(btrim(t.name)) IN ('refund','refunds','reimbursement','reimbursements') THEN 'refund'
+            WHEN t.id NOT IN (SELECT id FROM excluded) THEN 'expense'
+        END;
+
+        UPDATE transactions SET type_source = type_source
+        WHERE type_source IS DISTINCT FROM 'manual' AND primary_tag_id IS NOT NULL;
+"""
+
 # Additive upgrades applied by `migrate.py` to an adopted database, keyed by the
 # contract version they produce. Each runs once, inside the migration transaction.
 # Runtime grants are explicit per object (docs/database-runtime-access.md).
@@ -637,7 +660,68 @@ SCHEMA_UPGRADES = {
             END IF;
         END $$;
     """,
+    # Default transaction type per tag. A tag's default types every row whose
+    # primary tag it is, except rows a person typed by hand (type_source
+    # 'manual'). An Expense default types credits as Refund. The runtime role
+    # needs no EXECUTE: a trigger function is checked only when it is created. The trigger keeps
+    # tag-typed rows in step when the primary tag or amount changes; tag edits
+    # re-run it through _apply_tag_default_types. The upgrade marks existing
+    # types as hand-set, seeds defaults from tag names and exclusion, and
+    # backfills every other row.
+    3: """
+        ALTER TABLE tags ADD COLUMN default_type TEXT
+            CONSTRAINT tags_default_type_allowed
+            CHECK (default_type IN ('expense','income','transfer','refund'));
+        ALTER TABLE transactions ADD COLUMN type_source TEXT
+            CONSTRAINT transactions_type_source_allowed
+            CHECK (type_source IN ('manual','tag'));
+        UPDATE transactions SET type_source='manual' WHERE transaction_type IS NOT NULL;
+
+        CREATE FUNCTION apply_tag_default_transaction_type() RETURNS trigger
+        LANGUAGE plpgsql AS $fn$
+        DECLARE kind TEXT;
+        BEGIN
+            -- A type written without a source is a person's choice; writing
+            -- NULL hands the row back to its tag.
+            IF TG_OP = 'INSERT' THEN
+                IF NEW.transaction_type IS NOT NULL AND NEW.type_source IS NULL THEN
+                    NEW.type_source := 'manual';
+                END IF;
+            ELSIF NEW.transaction_type IS DISTINCT FROM OLD.transaction_type
+                  AND NEW.type_source IS NOT DISTINCT FROM OLD.type_source THEN
+                NEW.type_source := CASE WHEN NEW.transaction_type IS NULL THEN NULL ELSE 'manual' END;
+            END IF;
+            IF NEW.type_source = 'manual' THEN RETURN NEW; END IF;
+            SELECT CASE WHEN t.default_type = 'expense' AND NEW.amount < 0 THEN 'refund'
+                        ELSE t.default_type END
+              INTO kind FROM tags t WHERE t.id = NEW.primary_tag_id;
+            NEW.type_source := CASE WHEN kind IS NULL THEN NULL ELSE 'tag' END;
+            IF kind IS DISTINCT FROM NEW.transaction_type THEN
+                NEW.transaction_type := kind;
+                NEW.type_revision := NEW.type_revision + 1;
+                NEW.type_updated_at := NOW();
+            END IF;
+            RETURN NEW;
+        END;
+        $fn$;
+        CREATE TRIGGER trg_transaction_tag_default_type
+            BEFORE INSERT OR UPDATE OF primary_tag_id, amount, transaction_type, type_source ON transactions
+            FOR EACH ROW EXECUTE FUNCTION apply_tag_default_transaction_type();
+        REVOKE ALL ON FUNCTION apply_tag_default_transaction_type() FROM PUBLIC;
+
+    """ + SEED_TAG_DEFAULT_TYPES_SQL,
 }
+
+
+def _apply_tag_default_types(cur, user_id):
+    """Re-type a user's tag-typed and untyped rows after a tag's default changes."""
+    cur.execute("""UPDATE transactions tx SET type_source = tx.type_source
+                   WHERE tx.user_id = %s AND tx.type_source IS DISTINCT FROM 'manual'
+                     AND tx.transaction_type IS DISTINCT FROM (
+                         SELECT CASE WHEN g.default_type = 'expense' AND tx.amount < 0
+                                     THEN 'refund' ELSE g.default_type END
+                         FROM tags g WHERE g.id = tx.primary_tag_id)""", (user_id,))
+    return cur.rowcount
 
 
 def _apply_schema_upgrades(cur, current):
@@ -1463,7 +1547,7 @@ def get_transactions(
                        t.amount::float, t.original_amount::float, t.amount_revision,
                        t.source, t.import_file,
                        t.status, t.dedup_of, t.correction_scope, t.correction_note,
-                       t.transaction_type, t.type_revision, t.type_updated_at,
+                       t.transaction_type, t.type_source, t.type_revision, t.type_updated_at,
                        t.needs_review, st.name AS suggested_tag,
                        t.categorization_reason, t.categorization_confidence,
                        t.categorization_example_ids,
@@ -2014,17 +2098,20 @@ def update_transaction_type(tx_id: int, body: TransactionTypeUpdate,
             old_type, revision, amount = row
             if revision != body.expected_revision:
                 raise HTTPException(409, "Transaction type was changed; reload before saving")
+            # A typed choice is a person's and outlasts tag defaults. Clearing it
+            # hands the row back to its tag's default, if the tag has one.
             cur.execute("""UPDATE transactions
-                           SET transaction_type=%s, type_revision=type_revision+1,
-                               type_updated_at=NOW()
+                           SET transaction_type=%s, type_source=%s,
+                               type_revision=type_revision+1, type_updated_at=NOW()
                            WHERE id=%s AND user_id=%s
-                           RETURNING type_revision, type_updated_at""",
-                        (body.transaction_type, tx_id, user["id"]))
-            new_revision, updated_at = cur.fetchone()
+                           RETURNING transaction_type, type_source, type_revision, type_updated_at""",
+                        (body.transaction_type, "manual" if body.transaction_type else None,
+                         tx_id, user["id"]))
+            kind, source, new_revision, updated_at = cur.fetchone()
     return {"ok": True, "id": tx_id, "previous_type": old_type,
-            "transaction_type": body.transaction_type, "type_revision": new_revision,
+            "transaction_type": kind, "type_source": source, "type_revision": new_revision,
             "type_updated_at": updated_at,
-            "type_sign_issue": sign_issue(body.transaction_type, amount)}
+            "type_sign_issue": sign_issue(kind, amount)}
 
 # ── Source update ─────────────────────────────────────────────────────────────────
 class SourceUpdate(BaseModel):
@@ -2798,7 +2885,7 @@ def get_tags(user: dict = Depends(get_current_user)):
     with db() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute("""
-                SELECT t.name, t.excluded_from_spending,
+                SELECT t.name, t.excluded_from_spending, t.default_type,
                        g.name AS group_tag,
                        (
                          WITH RECURSIVE descendants AS (
@@ -2859,6 +2946,27 @@ def toggle_tag_exclusion(body: TagExclusionToggle, user: dict = Depends(require_
             if cur.rowcount == 0:
                 raise HTTPException(404, "Tag not found")
     return {"ok": True, "name": body.name, "excluded": body.excluded}
+
+class TagDefaultType(BaseModel):
+    name: str
+    default_type: Optional[Literal["expense", "income", "transfer", "refund"]] = None
+
+@app.patch("/api/tags/default-type")
+def set_tag_default_type(body: TagDefaultType, user: dict = Depends(require_edit)):
+    """Type every row in this tag that a person has not typed by hand."""
+    with db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE tags SET default_type=%s WHERE user_id=%s AND name=%s RETURNING id",
+                        (body.default_type, user["id"], body.name))
+            if cur.rowcount == 0:
+                raise HTTPException(404, "Tag not found")
+            updated = _apply_tag_default_types(cur, user["id"])
+            cur.execute("""SELECT COUNT(*) FROM transactions t JOIN tags g ON g.id=t.primary_tag_id
+                           WHERE g.user_id=%s AND g.name=%s AND t.status='active'
+                             AND t.type_source='manual'""", (user["id"], body.name))
+            kept = cur.fetchone()[0]
+    return {"ok": True, "name": body.name, "default_type": body.default_type,
+            "updated": updated, "kept_manual": kept}
 
 class TagGroupUpdate(BaseModel):
     name: str

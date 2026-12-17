@@ -415,6 +415,7 @@ tr:hover .tag-clear-all-btn,.tag-clear-all-btn:focus-visible{opacity:1}
   border-radius:6px;padding:2px 6px;font-size:.72rem;outline:none;max-width:120px;cursor:pointer}
 .cat-row-group select:focus{border-color:var(--accent)}
 .cat-row-group label{font-size:.65rem;color:var(--muted)}
+.cat-row-group select.type-default-set{color:var(--text)}
 .cat-modal-footer{display:flex;justify-content:flex-end}
 .cat-modal-footer button{
   background:var(--border);border:none;color:var(--text);
@@ -428,7 +429,7 @@ tr:hover .tag-clear-all-btn,.tag-clear-all-btn:focus-visible{opacity:1}
 #tag-modal-overlay.open{display:flex}
 #tag-modal{
   background:var(--surface);border:1px solid var(--border);border-radius:16px;
-  padding:28px;width:440px;max-width:95vw;max-height:80vh;
+  padding:28px;width:560px;max-width:95vw;max-height:80vh;
   display:flex;flex-direction:column;gap:14px}
 #tag-modal h2{font-size:1rem;font-weight:700}
 #tag-list{overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:3px;min-height:80px}
@@ -617,6 +618,8 @@ tr:hover .tag-clear-all-btn,.tag-clear-all-btn:focus-visible{opacity:1}
 
   /* Modals */
   #cat-modal,#tag-modal{padding:20px;width:calc(100vw - 32px)}
+  #tag-modal .cat-row{flex-wrap:wrap;row-gap:4px}
+  #tag-modal .cat-row-name{flex-basis:100%}
   #invite-modal{padding:20px;width:calc(100vw - 32px)}
 }
 /* Categorization guide and human review */
@@ -1192,7 +1195,7 @@ tr:hover .category-edit,.category-edit:focus-visible{opacity:1}
   <p class="help">Type describes the money flow. Category describes its purpose. This changes only this transaction and does not recategorize other rows or future imports.</p>
   <label for="type-choice">Transaction type</label>
   <select id="type-choice" onchange="showTypeSignWarning()">
-    <option value="">Unreviewed</option>
+    <option value="">Use the tag's default type</option>
     <option value="expense">Expense · charge or fee</option>
     <option value="refund">Refund · returned charge</option>
     <option value="income">Income · earnings or other credit</option>
@@ -1764,8 +1767,9 @@ function renderCards(s, params = new URLSearchParams(buildFilterParams())) {
 function typeCell(tx) {
   const label = tx.transaction_type ? tx.transaction_type[0].toUpperCase() + tx.transaction_type.slice(1) : 'Unreviewed type';
   const warning = tx.type_sign_issue ? ' · sign needs review' : '';
-  if (currentUser?.role === 'read') return `<span class="type-chip ${tx.type_sign_issue ? 'warning' : ''}">${label}${warning}</span>`;
-  return `<button class="type-chip ${tx.transaction_type ? '' : 'unreviewed'} ${tx.type_sign_issue ? 'warning' : ''}"
+  const origin = tx.type_source === 'tag' ? ' title="From the tag\'s default type"' : tx.type_source === 'manual' ? ' title="Typed by hand"' : '';
+  if (currentUser?.role === 'read') return `<span class="type-chip ${tx.type_sign_issue ? 'warning' : ''}"${origin}>${label}${warning}</span>`;
+  return `<button class="type-chip ${tx.transaction_type ? '' : 'unreviewed'} ${tx.type_sign_issue ? 'warning' : ''}"${origin}
     onclick="openTypeDialog(${Number(tx.id)})" aria-label="Review type for ${escHtml(tx.description)}">${label}${warning}</button>`;
 }
 
@@ -1810,7 +1814,8 @@ async function saveTransactionType() {
     typeTarget = null;
     showToast('Transaction type saved', result.type_sign_issue
       ? 'The amount sign conflicts with this type and remains flagged for review.'
-      : 'Only this transaction was updated.', result.type_sign_issue ? 'warn' : 'success');
+      : kind ? 'Only this transaction was updated. Its tag\'s default type will not change it.'
+        : 'This transaction now follows its tag\'s default type.', result.type_sign_issue ? 'warn' : 'success');
     await Promise.all([loadTransactions(), loadTotals()]);
   } catch(e) {
     if (e.status === 409) {
@@ -4244,6 +4249,15 @@ async function renderTagList() {
     <div data-name="${escHtml(tag.name)}">
       <div class="cat-row">
         <span class="cat-row-name" data-original="${escHtml(tag.name)}">${escHtml(tag.name)} <span style="color:var(--muted);font-weight:400">(${tag.tx_count})</span></span>
+        <div class="cat-row-group" title="Type for every transaction in this tag, except ones you typed by hand. Expense types credits as Refund.">
+          <label>type:</label>
+          <select class="${tag.default_type ? 'type-default-set' : ''}" aria-label="Default type for ${escHtml(tag.name)}"
+                  ${currentUser?.role === 'read' ? 'disabled' : ''}
+                  onchange="setTagDefaultType(this.closest('[data-name]').dataset.name, this.value)">
+            ${TAG_TYPE_OPTIONS.map(([value, label]) =>
+              `<option value="${value}"${(tag.default_type || '') === value ? ' selected' : ''}>${label}</option>`).join('')}
+          </select>
+        </div>
         <div class="cat-row-group">
           <label>group:</label>
           <select onchange="setTagGroup(this.closest('[data-name]').dataset.name, this.value)">
@@ -4283,6 +4297,30 @@ async function toggleTagExclusion(name, excluded) {
     );
   } catch(e) {
     showToast('Error', e.message, 'error');
+  }
+}
+
+const TAG_TYPE_OPTIONS = [['', '—'], ['expense', 'Expense'], ['refund', 'Refund'],
+                          ['income', 'Income'], ['transfer', 'Transfer']];
+
+async function setTagDefaultType(name, defaultType) {
+  try {
+    const result = await api('/api/tags/default-type', {
+      method: 'PATCH',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ name, default_type: defaultType || null })
+    });
+    await renderTagList();
+    loadTotals();
+    loadTransactions();
+    const label = (TAG_TYPE_OPTIONS.find(([value]) => value === defaultType) || [])[1];
+    const kept = result.kept_manual
+      ? ` ${result.kept_manual} you typed by hand kept their type.` : '';
+    showToast(defaultType ? `"${name}" defaults to ${label}` : `"${name}" has no default type`,
+      `${result.updated} transaction${result.updated !== 1 ? 's' : ''} updated.${kept}`, 'success');
+  } catch(e) {
+    showToast('Could not set default type', e.message, 'error');
+    await renderTagList();
   }
 }
 
