@@ -229,11 +229,14 @@ Any filter change calls `applyFilters()` → `loadStats()` + `loadTransactions()
 
 `buildFilterParams()` assembles all active filters into URL params. It merges `tagFilters` (Set), `tagMatchMode`, and `monthFilter` with form dropdown values.
 
-### Charts (2-column grid, left → right)
-1. **By Tag** — clickable tag chips (total spent per non-excluded tag); clicking toggles that tag in `tagFilters`. Shows a "(filtered – click to clear)" link when any tag filter is active.
-2. **Monthly Spending** — vertical bar chart; click bar → sets `monthFilter` + fills date range inputs. Shows "(filtered – click to clear)" when active.
+### Tabs
+The header nav switches pages by hash: `#analyze` (Transactions: KPIs, flows, charts, filters, table), `#review`, `#import` (upload zone, jobs, upload history) and `#banks` (connected banks; its nav button shows only when `/api/plaid/status` is enabled). `applyPageFromHash()` / `setViewStatus()` set `body[data-page]`; elements carry `data-show="analyze review"` etc. and CSS hides the rest.
 
-`updateFilterBadges()` syncs both filter indicators and the ANY/ALL toggle button visibility in one call.
+### Charts (left → right)
+1. **Monthly Spending** — vertical bar chart; click bar → sets `monthFilter` + fills date range inputs. Shows "(filtered – click to clear)" when active.
+2. **By Tag** — ranked bars (`makeTagChip`, width relative to `tagBarMax`); clicking toggles that tag in `tagFilters`. Shows a "(filtered – click to clear)" link when any tag filter is active.
+
+`updateFilterBadges()` syncs both filter indicators, the removable active-tag chips in the filter bar and the ANY/ALL toggle in one call.
 
 ### Inline Editing
 - **Tags cell** — shows tag chips with `×` to remove. `+` button → `startTagAdd()` → inline text input with custom autocomplete dropdown (`attachTagAutocomplete()`). Existing tags on the transaction are excluded from suggestions.
