@@ -3,6 +3,7 @@ import SwiftUI
 
 struct OverviewView: View {
     @Environment(Session.self) private var session
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var period = Period.current()
     @State private var stats: Stats?
     @State private var comparison: (span: DateSpan, total: Double, count: Int)?
@@ -180,8 +181,9 @@ struct OverviewView: View {
                     Text(TagName.label(category.name)).lineLimit(1)
                     if !category.children.isEmpty { expandButton(category) }
                     Spacer()
-                    Text(Money.exact(category.total)).monospacedDigit()
+                    if !typeSize.isAccessibilitySize { categoryAmount(category) }
                 }
+                if typeSize.isAccessibilitySize { categoryAmount(category) }
                 GeometryReader { geometry in
                     Capsule().fill(Color.accentColor.opacity(isChild ? 0.45 : 0.8))
                         .frame(width: max(2, geometry.size.width * min(1, max(0, category.total / largest))))
@@ -193,6 +195,10 @@ struct OverviewView: View {
             .padding(.leading, isChild ? 20 : 0)
             .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         }
+    }
+
+    private func categoryAmount(_ category: Stats.Category) -> some View {
+        Text(Money.exact(category.total)).monospacedDigit().lineLimit(1).fixedSize()
     }
 
     private func expandButton(_ category: Stats.Category) -> some View {

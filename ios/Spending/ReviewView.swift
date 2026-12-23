@@ -114,6 +114,7 @@ struct ReviewView: View {
 }
 
 private struct ReviewRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let transaction: Transaction
     let isWorking: Bool
     let canEdit: Bool
@@ -123,7 +124,7 @@ private struct ReviewRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(transaction.description).font(.headline).lineLimit(2)
+                Text(transaction.description).font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 Spacer(minLength: 12)
                 AmountText(amount: transaction.amount)
             }
