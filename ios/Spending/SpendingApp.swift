@@ -111,6 +111,7 @@ struct SignInView: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.borderedProminent)
+            .tint(.buttonFill)
             .disabled(working)
         }
         .padding(32)
@@ -150,6 +151,11 @@ struct AccountView: View {
     }
 
     private func info(_ key: String) -> String { Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "" }
+}
+
+extension Color {
+    /// Filled buttons in both appearances: the dark mode accent is too light for white text.
+    static let buttonFill = Color(red: 0x54 / 255, green: 0x57 / 255, blue: 0xE5 / 255)
 }
 
 extension View {

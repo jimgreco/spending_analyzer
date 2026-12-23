@@ -191,6 +191,7 @@ struct OverviewView: View {
             }
             .font(isChild ? .subheadline : .body)
             .padding(.leading, isChild ? 20 : 0)
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         }
     }
 
@@ -201,8 +202,11 @@ struct OverviewView: View {
                 if isOpen { expanded.remove(category.name) } else { expanded.insert(category.name) }
             }
         } label: {
-            Label("\(category.children.count)", systemImage: isOpen ? "chevron.up" : "chevron.down")
-                .font(.caption)
+            HStack(spacing: 4) {
+                Image(systemName: isOpen ? "chevron.up" : "chevron.down")
+                Text("\(category.children.count)")
+            }
+            .font(.caption)
         }
         .buttonStyle(.bordered)
         .controlSize(.mini)

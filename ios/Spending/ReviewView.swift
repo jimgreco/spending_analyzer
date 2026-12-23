@@ -150,6 +150,7 @@ private struct ReviewRow: View {
                 } else {
                     Button("Accept", action: onAccept)
                         .buttonStyle(.borderedProminent)
+                        .tint(.buttonFill)
                         .disabled(transaction.proposedTag == nil)
                 }
             }
