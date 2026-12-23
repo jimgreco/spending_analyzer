@@ -57,14 +57,125 @@ jobs:
           docker build --platform linux/arm64 -t spending-validation:${{ github.sha }} webapp
           test "$(docker image inspect --format '{{.Architecture}}' spending-validation:${{ github.sha }})" = arm64
 
+  # iOS unit tests. No secrets and no server: the app runs on its
+  # built-in demo data, and each screen is saved as a picture to look at.
+  ios-tests:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        fetch-depth: 0
+    - name: Select Xcode
+      run: |
+        set -euo pipefail
+        for path in /Applications/Xcode_26.2.app /Applications/Xcode_26.1.app /Applications/Xcode_26.0.app /Applications/Xcode_26.app /Applications/Xcode.app; do
+          if [ -d "$path" ]; then
+            sudo xcode-select -s "$path/Contents/Developer"
+            break
+          fi
+        done
+        xcodebuild -version
+    - name: Prepare iOS simulator
+      id: simulator
+      run: |
+        set -euo pipefail
+
+        simulator_sdk_version=$(xcrun --sdk iphonesimulator --show-sdk-version)
+        echo "iPhoneSimulator SDK version: $simulator_sdk_version"
+        if ! xcrun simctl list runtimes | grep -q "iOS $simulator_sdk_version"; then
+          echo "Matching iOS simulator runtime is missing; downloading iOS platform."
+          sudo xcodebuild -downloadPlatform iOS
+        fi
+        export SIMULATOR_SDK_VERSION="$simulator_sdk_version"
+
+        runtime=$(xcrun simctl list runtimes --json | ruby -rjson -e '
+          def version_key(value)
+            value.to_s.scan(/\d+/).map(&:to_i)
+          end
+
+          runtimes = JSON.parse(STDIN.read).fetch("runtimes").select do |candidate|
+            candidate["isAvailable"] && candidate["platform"] == "iOS"
+          end
+          matching = runtimes.select do |candidate|
+            candidate["version"].to_s == ENV.fetch("SIMULATOR_SDK_VERSION")
+          end
+          selected = matching.max_by { |candidate| version_key(candidate["version"]) }
+          selected ||= runtimes.max_by { |candidate| version_key(candidate["version"]) }
+          abort("No available iOS simulator runtime found") unless selected
+          puts selected.fetch("identifier")
+        ')
+
+        device_type=$(xcrun simctl list devicetypes --json | ruby -rjson -e '
+          types = JSON.parse(STDIN.read).fetch("devicetypes").select do |candidate|
+            candidate["name"].to_s.include?("iPhone")
+          end
+          preferred = [
+            "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro",
+            "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+            "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro",
+            "com.apple.CoreSimulator.SimDeviceType.iPhone-16",
+            "com.apple.CoreSimulator.SimDeviceType.iPhone-15-Pro",
+            "com.apple.CoreSimulator.SimDeviceType.iPhone-15"
+          ]
+          selected = preferred.map do |identifier|
+            types.find { |candidate| candidate["identifier"] == identifier }
+          end.compact.first
+          selected ||= types.reverse.find { |candidate| candidate["name"].to_s.include?("Pro") }
+          selected ||= types.last
+          abort("No iPhone simulator device type found") unless selected
+          puts selected.fetch("identifier")
+        ')
+
+        udid=$(xcrun simctl create "Spending CI" "$device_type" "$runtime")
+        xcrun simctl boot "$udid" || true
+        xcrun simctl bootstatus "$udid" -b
+        echo "destination=platform=iOS Simulator,id=$udid" >> "$GITHUB_OUTPUT"
+        echo "udid=$udid" >> "$GITHUB_OUTPUT"
+    - name: Run iOS unit tests
+      run: |
+        set -euo pipefail
+        xcodebuild \
+          -project ios/Spending.xcodeproj \
+          -scheme Spending \
+          -configuration Debug \
+          -sdk iphonesimulator \
+          -destination '${{ steps.simulator.outputs.destination }}' \
+          -derivedDataPath "$RUNNER_TEMP/derived" \
+          CODE_SIGNING_ALLOWED=NO \
+          test
+    - name: Take a picture of each screen
+      env:
+        UDID: ${{ steps.simulator.outputs.udid }}
+      run: |
+        set -euo pipefail
+        app="$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Spending.app"
+        mkdir -p "$RUNNER_TEMP/screens"
+        xcrun simctl install "$UDID" "$app"
+        xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100
+        for look in light dark; do
+          xcrun simctl ui "$UDID" appearance "$look"
+          for tab in overview transactions review import; do
+            xcrun simctl launch --terminate-running-process "$UDID" com.jimgreco.spending -demo -tab "$tab"
+            sleep 8
+            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/screens/$tab-$look.png"
+          done
+        done
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ios-screens
+        path: ${{ runner.temp }}/screens
+        retention-days: 14
+
   required:
     name: Required Checks
     if: always()
-    needs: [tests, image]
+    needs: [tests, image, ios-tests]
     runs-on: ubuntu-latest
     steps:
       - name: Require all validation jobs
         env:
           TESTS_RESULT: ${{ needs.tests.result }}
           IMAGE_RESULT: ${{ needs.image.result }}
-        run: test "$TESTS_RESULT" = success && test "$IMAGE_RESULT" = success
+          IOS_RESULT: ${{ needs.ios-tests.result }}
+        run: test "$TESTS_RESULT" = success && test "$IMAGE_RESULT" = success && test "$IOS_RESULT" = success

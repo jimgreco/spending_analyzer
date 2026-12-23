@@ -161,6 +161,13 @@ class TagDefaultTypeTests(unittest.TestCase):
         self.assertEqual(self.row(card)[:2], (None, None))
         self.assertEqual(self.row(by_hand)[:2], ("income", "manual"))
 
+    def test_single_transaction_matches_the_list_row_and_is_owner_scoped(self):
+        mine = self.insert(12.5, self.groceries, kind="expense")
+        other = self.insert(9, self.other_groceries, owner=self.other_uid)
+        listed = self.client.get("/api/transactions").json()["transactions"]
+        self.assertEqual([self.client.get(f"/api/transactions/{mine}").json()], listed)
+        self.assertEqual(self.client.get(f"/api/transactions/{other}").status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,7 +9,7 @@ Auth:
   - Local dev:   Set LOCAL_DEV=true in .env to bypass OAuth and auto-login as a
                  local test user.  No Google credentials needed.
 """
-import os, re, io, json, hashlib, secrets, uuid, threading, subprocess, math, time, random
+import base64, os, re, io, json, hashlib, hmac, secrets, uuid, threading, subprocess, math, time, random
 from collections import Counter
 from decimal import Decimal
 from datetime import date, datetime, timedelta, timezone
@@ -81,6 +81,49 @@ def _unsign_session(token: str) -> Optional[int]:
         return data["uid"]
     except (BadSignature, SignatureExpired, KeyError):
         return None
+
+# ── iPhone app sign-in ────────────────────────────────────────────────────────────
+# The app opens /auth/login?app_challenge=<PKCE S256> in the system sign-in sheet.
+# The signed OAuth state carries the challenge through Google; the callback then
+# redirects to the app with a short-lived code that only the holder of the
+# matching verifier can trade for a bearer token. Nothing is stored server side.
+APP_CALLBACK_URL    = "com.jimgreco.spending://signin"
+APP_STATE_MAX_AGE   = 15 * 60
+APP_CODE_MAX_AGE    = 2 * 60
+APP_TOKEN_MAX_AGE   = 90 * 24 * 3600   # sliding: the app renews it while in use
+_app_state_signer = URLSafeTimedSerializer(SECRET_KEY, salt="app-signin-state")
+_app_code_signer  = URLSafeTimedSerializer(SECRET_KEY, salt="app-signin-code")
+_app_token_signer = URLSafeTimedSerializer(SECRET_KEY, salt="app-token")
+
+def _load_signed(signer, value: str, max_age: int) -> Optional[dict]:
+    try:
+        data = signer.loads(value, max_age=max_age)
+    except (BadSignature, SignatureExpired):
+        return None
+    return data if isinstance(data, dict) else None
+
+def _pkce_challenge(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode()).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+def _app_redirect(**params) -> RedirectResponse:
+    return RedirectResponse(f"{APP_CALLBACK_URL}?{urlencode(params)}", status_code=302,
+                            headers={"Cache-Control": "no-store"})
+
+def _request_user_id(request: Request) -> int:
+    """The signed-in user: the app's bearer token if one is sent, else the web cookie."""
+    scheme, _, value = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() == "bearer":
+        data = _load_signed(_app_token_signer, value.strip(), APP_TOKEN_MAX_AGE)
+        user_id = data.get("uid") if data else None
+    else:
+        token = request.cookies.get("session")
+        if not token:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        user_id = _unsign_session(token)
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+    return user_id
 
 # ── Connection pool ───────────────────────────────────────────────────────────────
 _pool: Optional[psycopg2.pool.SimpleConnectionPool] = None
@@ -804,18 +847,13 @@ def get_current_user(request: Request) -> dict:
     FastAPI dependency — resolves the authenticated user.
     Returns a dict with: id (owner's id for data queries), email, name, picture,
     role ('owner'|'edit'|'read'), is_owner (bool).
-    In LOCAL_DEV mode returns the local test user without checking a cookie.
+    In LOCAL_DEV mode returns the local test user without checking credentials.
     """
     if LOCAL_DEV:
         local = _ensure_local_user()
         return {**local, "role": "owner", "is_owner": True}
 
-    token = request.cookies.get("session")
-    if not token:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    user_id = _unsign_session(token)
-    if not user_id:
-        raise HTTPException(status_code=401, detail="Invalid or expired session")
+    user_id = _request_user_id(request)
 
     with db() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -1231,8 +1269,11 @@ def get_version():
 
 # ── Auth routes ───────────────────────────────────────────────────────────────────
 @app.get("/auth/login")
-def auth_login():
+def auth_login(app_challenge: Optional[str] = Query(None, pattern=r"^[A-Za-z0-9_-]{43}$")):
     if LOCAL_DEV:
+        if app_challenge:
+            user = _ensure_local_user()
+            return _app_redirect(code=_app_code_signer.dumps({"uid": user["id"], "challenge": app_challenge}))
         return RedirectResponse("/", status_code=302)
     if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
         raise HTTPException(500, "Google OAuth not configured")
@@ -1244,6 +1285,8 @@ def auth_login():
         "access_type":   "offline",
         "prompt":        "select_account",
     }
+    if app_challenge:
+        params["state"] = _app_state_signer.dumps({"challenge": app_challenge})
     return RedirectResponse(
         "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(params),
         status_code=302
@@ -1255,7 +1298,14 @@ async def auth_callback(
     code: Optional[str] = None,
     error: Optional[str] = None,
     error_description: Optional[str] = None,
+    state: Optional[str] = None,
 ):
+    # Only the app sends a state. A stale or altered one must not fall through to a web session.
+    app_state = _load_signed(_app_state_signer, state, APP_STATE_MAX_AGE) if state else None
+    if state and not app_state:
+        return _app_redirect(error="expired")
+    if error and app_state:
+        return _app_redirect(error="denied" if error == "access_denied" else "failed")
     if error:
         raise HTTPException(400, f"OAuth error: {error_description or error}")
     if not code:
@@ -1308,6 +1358,10 @@ async def auth_callback(
                   userinfo.get("name", ""), userinfo.get("picture")))
             user = dict(cur.fetchone())
 
+    if app_state:
+        return _app_redirect(code=_app_code_signer.dumps(
+            {"uid": user["id"], "challenge": app_state["challenge"]}))
+
     token    = _sign_session(user["id"])
     redirect = RedirectResponse("/", status_code=302)
     redirect.set_cookie(
@@ -1324,6 +1378,28 @@ def auth_logout():
     resp = RedirectResponse("/", status_code=302)
     resp.delete_cookie("session")
     return resp
+
+class AppCodeExchange(BaseModel):
+    code: str = Field(max_length=2000)
+    verifier: str = Field(min_length=43, max_length=128)
+
+def _app_token_response(user_id: int) -> JSONResponse:
+    return JSONResponse({"token": _app_token_signer.dumps({"uid": user_id})},
+                        headers={"Cache-Control": "no-store"})
+
+@app.post("/auth/app/token")
+def exchange_app_code(body: AppCodeExchange):
+    data = _load_signed(_app_code_signer, body.code, APP_CODE_MAX_AGE)
+    if not data or not hmac.compare_digest(_pkce_challenge(body.verifier), str(data.get("challenge", ""))):
+        raise HTTPException(401, "Sign-in expired. Try again.")
+    return _app_token_response(data["uid"])
+
+@app.post("/auth/app/renew")
+def renew_app_token(request: Request, user: dict = Depends(get_current_user)):
+    """A still-valid app token buys a fresh one, so an app in use stays signed in."""
+    if not request.headers.get("authorization", "").lower().startswith("bearer "):
+        raise HTTPException(401, "App token required")
+    return _app_token_response(user.get("auth_id", user["id"]))
 
 @app.get("/auth/me")
 def auth_me(user: dict = Depends(get_current_user)):
@@ -1521,6 +1597,40 @@ def export_transactions(
     })
 
 
+# One row shape for the list and the single-transaction read.
+_TRANSACTION_SELECT = """
+    SELECT t.id, t.date::text, t.description,
+           t.amount::float, t.original_amount::float, t.amount_revision,
+           t.source, t.import_file,
+           t.status, t.dedup_of, t.correction_scope, t.correction_note,
+           t.transaction_type, t.type_source, t.type_revision, t.type_updated_at,
+           t.needs_review, st.name AS suggested_tag,
+           t.categorization_reason, t.categorization_confidence,
+           t.categorization_example_ids,
+           pt.name AS primary_tag,
+           COALESCE(ARRAY(
+               SELECT tg2.name FROM (
+                   WITH RECURSIVE chain AS (
+                       SELECT pt2.group_tag_id AS cid FROM tags pt2
+                       WHERE pt2.id = t.primary_tag_id AND pt2.group_tag_id IS NOT NULL
+                       UNION ALL
+                       SELECT g.group_tag_id FROM tags g
+                       JOIN chain c ON g.id = c.cid WHERE g.group_tag_id IS NOT NULL
+                   )
+                   SELECT cid FROM chain
+               ) ch JOIN tags tg2 ON tg2.id = ch.cid ORDER BY tg2.name
+           ), '{}') AS primary_tag_implicit,
+           COALESCE(ARRAY(
+               SELECT tg.name FROM transaction_tags tt
+               JOIN tags tg ON tg.id = tt.tag_id
+               WHERE tt.transaction_id = t.id ORDER BY tg.name
+           ), '{}') AS tags
+    FROM transactions t
+    LEFT JOIN tags pt ON pt.id = t.primary_tag_id
+    LEFT JOIN tags st ON st.id = t.suggested_tag_id AND st.user_id = t.user_id
+"""
+
+
 @app.get("/api/transactions")
 def get_transactions(
     page: int = Query(1, ge=1, le=1000000), per_page: int = Query(100, ge=1, le=100),
@@ -1543,35 +1653,7 @@ def get_transactions(
             cur.execute(f"SELECT COUNT(*) as n FROM transactions t WHERE {wc}", params)
             total = cur.fetchone()["n"]
             cur.execute(f"""
-                SELECT t.id, t.date::text, t.description,
-                       t.amount::float, t.original_amount::float, t.amount_revision,
-                       t.source, t.import_file,
-                       t.status, t.dedup_of, t.correction_scope, t.correction_note,
-                       t.transaction_type, t.type_source, t.type_revision, t.type_updated_at,
-                       t.needs_review, st.name AS suggested_tag,
-                       t.categorization_reason, t.categorization_confidence,
-                       t.categorization_example_ids,
-                       pt.name AS primary_tag,
-                       COALESCE(ARRAY(
-                           SELECT tg2.name FROM (
-                               WITH RECURSIVE chain AS (
-                                   SELECT pt2.group_tag_id AS cid FROM tags pt2
-                                   WHERE pt2.id = t.primary_tag_id AND pt2.group_tag_id IS NOT NULL
-                                   UNION ALL
-                                   SELECT g.group_tag_id FROM tags g
-                                   JOIN chain c ON g.id = c.cid WHERE g.group_tag_id IS NOT NULL
-                               )
-                               SELECT cid FROM chain
-                           ) ch JOIN tags tg2 ON tg2.id = ch.cid ORDER BY tg2.name
-                       ), '{{}}') AS primary_tag_implicit,
-                       COALESCE(ARRAY(
-                           SELECT tg.name FROM transaction_tags tt
-                           JOIN tags tg ON tg.id = tt.tag_id
-                           WHERE tt.transaction_id = t.id ORDER BY tg.name
-                       ), '{{}}') AS tags
-                FROM transactions t
-                LEFT JOIN tags pt ON pt.id = t.primary_tag_id
-                LEFT JOIN tags st ON st.id = t.suggested_tag_id AND st.user_id = t.user_id
+                {_TRANSACTION_SELECT}
                 WHERE {wc}
                 ORDER BY {order}
                 LIMIT %s OFFSET %s
@@ -1582,6 +1664,18 @@ def get_transactions(
 
     return {"transactions": rows, "total": total, "page": page,
             "per_page": per_page, "pages": max(1, (total + per_page - 1) // per_page)}
+
+
+@app.get("/api/transactions/{tx_id}")
+def get_transaction(tx_id: int, user: dict = Depends(get_current_user)):
+    """One row in the list's shape, so a client can refresh it after an edit."""
+    with db() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(f"{_TRANSACTION_SELECT} WHERE t.id = %s AND t.user_id = %s", (tx_id, user["id"]))
+            row = cur.fetchone()
+    if not row:
+        raise HTTPException(404, "Transaction not found")
+    return {**row, "type_sign_issue": sign_issue(row["transaction_type"], row["amount"])}
 
 
 # ── Signed amount correction ───────────────────────────────────────────────────

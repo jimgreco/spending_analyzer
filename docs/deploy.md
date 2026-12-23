@@ -8,19 +8,22 @@ Releases use the shared server engine in
 ## Workflows
 
 - `.github/workflows/release.yml` — a verbatim copy of release-tools'
-  `templates/release.yml` (pinned commit substituted, `ios` job and input
-  removed: Spending is server-only). Runs on pull requests, push to `main` and
+  `templates/release.yml` (pinned commit substituted). Runs on pull requests, push to `main` and
   manual dispatch. Job `verify` calls `verify.yml`; job `server` `needs: verify`
   and, only on `main` (push, or a manual run with the `server` box ticked), calls
   `jimgreco/release-tools/.github/workflows/server-release.yml@<commit>` with the
   same commit as `tools_ref`. Concurrency group `release-<ref>` cancels
   superseded pull-request runs and queues releases on `main`.
 - `.github/workflows/verify.yml` — `workflow_call` only. All of Spending's
-  checks: synthetic PostgreSQL tests and the ARM64 image build. No secret
+  checks: synthetic PostgreSQL tests, the ARM64 image build and the iPhone app's
+  simulator tests. No secret
   references, no environment, no remote commands. Its `Required Checks` job
   (shown as `verify / Required Checks`) is the branch-protection gate.
 
-`tests/test_release_controls.py` enforces this: only these two workflows, a
+- `.github/workflows/testflight.yml` — called by `release.yml`'s `ios` job to upload the
+  iPhone app; `verify-testflight.yml` checks an uploaded build. See `ios/README.md`.
+
+`tests/test_release_controls.py` enforces this: only the standard workflows, a
 secret-free verify path, releases only from main after verification, the engine pinned by full commit, no app-local
 ssh/rsync/Compose, and a manifest that never drops the DB runtime cutover overlay.
 

@@ -14,3 +14,7 @@ webapp/run.sh
 .elasticbeanstalk/*
 !.elasticbeanstalk/*.cfg.yml
 !.elasticbeanstalk/*.global.yml
+
+# Xcode
+ios/*.xcodeproj/**/xcuserdata/
+ios/build/
