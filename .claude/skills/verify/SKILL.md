@@ -41,7 +41,7 @@ Open the page in a browser (the Claude Chrome extension or the built-in browser)
 - Totals: a transaction whose primary tag is excluded from spending is missing from `/api/stats` totals but still listed in the table.
 - Read the browser console; there should be no errors.
 
-In the iPhone app, for a change to its screens or to a reply it reads: Overview totals match the website for the same period, a category row opens its transactions, and in Review a right swipe accepts and a left swipe rejects.
+In the iPhone app, for a change to its screens or to a reply it reads: Overview totals match the website for the same period, a category row opens its transactions, and in Review a right swipe accepts and a left swipe rejects. In a build signed in without `-demo`, leaving the app locks it, and the app switcher shows the cover, also with a sheet open.
 
 
 ## 4. Before you report done

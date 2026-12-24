@@ -20,6 +20,7 @@ Draft from `webapp/index.html`. Correct anything that is wrong.
 
 - System components in light and dark, with four tabs: Overview, Transactions, Review and Import. The Review tab's badge is the number waiting.
 - Swipe right to accept a proposal, left to reject it.
+- The lock screen and app-switcher cover sit in a window above everything, open sheets included, so leaving the app never shows the ledger or loses your place.
 - Filled buttons use `Color.buttonFill` in both appearances, because the dark accent is too light behind white text.
 - Coming back after more than five minutes refreshes the data; a quick switch keeps your place in the list.
 

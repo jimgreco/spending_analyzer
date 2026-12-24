@@ -25,6 +25,7 @@ Draft from `CLAUDE.md` and the code. Jim owns the "accepted" list; correct it.
 - Statement text steering the model. Uploaded files and bank descriptions are untrusted input: they are parsed to a fixed JSON schema and can only produce rows and tag proposals, never actions.
 - `LOCAL_DEV=true` reaching production. It bypasses sign-in entirely.
 - An intercepted iPhone sign-in: the app uses the website's own Google sign-in with PKCE. The code that returns to the app lasts two minutes and is useless without the verifier. The token is kept in the Keychain, on this device only, readable only while unlocked.
+- Someone holding the phone: Face ID or the passcode locks the app whenever it is left, and the app switcher shows a cover instead of transactions. `-demo`, which skips the lock, is compiled into debug builds only and shows made-up data.
 - Token guessing on `/api/weekly-summary` (constant-time compare, 404 on failure, read-only transaction, `Cache-Control: no-store`).
 
 ## Accepted, by decision
@@ -36,7 +37,7 @@ Draft from `CLAUDE.md` and the code. Jim owns the "accepted" list; correct it.
 
 ### Known limits, for Jim to accept or change
 
-- The iPhone app has no Face ID lock and no app-switcher cover, unlike Portfolio and Journal: anyone holding the unlocked phone can open the ledger.
+- On an iPhone with no passcode the app opens unlocked, since there is nothing to check against.
 - App tokens last 90 days, renew while in use, and are signed rather than stored, so one phone cannot be signed out from the server. Removing an invited user blocks them at once; changing `SECRET_KEY` signs out every phone and browser.
 
 ## Rules for changes
