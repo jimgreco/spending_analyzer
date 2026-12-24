@@ -29,7 +29,7 @@ def validate_verify(text):
     assert not re.search(r'\b(?:docker-compose|compose\s+(?:up|down|restart|build))\b', text)
     assert not re.search(r'\b(?:workflow_run|pull_request_target)\b', text)
     assert not re.search(r'\b(?:docker\s+(?:push|login)|gh\s+workflow\s+run)\b', text)
-    assert workflow['jobs']['required']['needs'] == ['tests', 'image']
+    assert workflow['jobs']['required']['needs'] == ['tests', 'image', 'ios-tests']
     assert workflow['jobs']['image']['runs-on'] == 'ubuntu-24.04-arm'
     assert '--platform linux/arm64' in workflow['jobs']['image']['steps'][-1]['run']
     for job in workflow['jobs'].values():
@@ -46,12 +46,12 @@ def validate_release(text):
     workflow = yaml.load(text, Loader=yaml.BaseLoader)
     assert set(workflow['on']) == {'pull_request', 'push', 'workflow_dispatch'}
     assert workflow['on']['push'] == {'branches': ['main']}
-    assert set(workflow['on']['workflow_dispatch']['inputs']) == {'server'}
+    assert set(workflow['on']['workflow_dispatch']['inputs']) == {'server', 'ios'}
     assert not re.search(r'\b(?:pull_request_target|workflow_run)\b', text)
     assert workflow['permissions'] == {'contents': 'read'}
     # Only pull requests cancel in progress; releases on main queue.
     assert workflow['concurrency']['cancel-in-progress'] == "${{ github.event_name == 'pull_request' }}"
-    assert set(workflow['jobs']) == {'verify', 'server'}
+    assert set(workflow['jobs']) == {'verify', 'server', 'ios'}
 
     verify = workflow['jobs']['verify']
     # Every check in verify.yml (ending in Required Checks) runs first.
@@ -68,6 +68,10 @@ def validate_release(text):
     assert server['permissions'] == {'contents': 'read', 'packages': 'write'}
     assert server['secrets'] == {name: '${{ secrets.%s }}' % name for name in EC2_SECRETS}
     assert set(server) <= {'needs', 'if', 'permissions', 'uses', 'with', 'secrets'}
+    # TestFlight follows the same gate, through the reusable workflow only.
+    ios = workflow['jobs']['ios']
+    assert ios == {'needs': 'verify', 'if': server['if'].replace('inputs.server', 'inputs.ios'),
+                   'uses': './.github/workflows/testflight.yml', 'secrets': 'inherit'}
     # No app-local host access: the engine owns ssh, Compose and health checks.
     assert not REMOTE.search(text)
     assert not re.search(r'\b(?:docker-compose|docker\s+compose|deploy-service)\b', text)
@@ -90,7 +94,8 @@ def validate_manifest(manifest):
 class WorkflowSet(unittest.TestCase):
     def test_only_the_standard_workflows_exist(self):
         names = {p.name for p in (ROOT / '.github/workflows').iterdir()}
-        self.assertEqual(names, {'codeql.yml', 'release.yml', 'verify.yml'})
+        self.assertEqual(names, {'codeql.yml', 'release.yml', 'verify.yml',
+                                 'testflight.yml', 'verify-testflight.yml'})
 
 
 class VerifyWorkflow(unittest.TestCase):
@@ -139,6 +144,24 @@ class ReleaseWorkflow(unittest.TestCase):
                           '    uses: ./.github/workflows/verify.yml\n    if: false')):
             with self.subTest(old=old), self.assertRaises((AssertionError, KeyError)):
                 validate_release(self.text.replace(old, new))
+
+
+class TestFlightWorkflow(unittest.TestCase):
+    def test_upload_is_reusable_only_and_pinned(self):
+        text, workflow = load('testflight.yml')
+        self.assertEqual(set(workflow['on']), {'workflow_call'})
+        self.assertEqual(workflow['permissions'], {'contents': 'read'})
+        engines = re.findall(r'jimgreco/release-tools/ios/(\w+)@(\S+)', text)
+        self.assertEqual(engines, [('prepare', RT_SHA), ('upload', RT_SHA), ('cleanup', RT_SHA)])
+        self.assertIn('ref: ' + RT_SHA, load('verify-testflight.yml')[0])
+
+    def test_policy_matches_the_project(self):
+        policy = json.loads((ROOT / '.github/scripts/release-policy.json').read_text())
+        project = (ROOT / 'ios/Spending.xcodeproj/project.pbxproj').read_text()
+        self.assertIn('PRODUCT_BUNDLE_IDENTIFIER = %s;' % policy['bundleId'], project)
+        self.assertIn('MARKETING_VERSION = %s;' % policy['marketingVersion'], project)
+        self.assertIn('API_BASE_URL = "%s";' % policy['apiOrigin'], project)
+        self.assertTrue(all((ROOT / path).is_file() for path in policy['infoPlists']))
 
 
 class ReleaseManifest(unittest.TestCase):

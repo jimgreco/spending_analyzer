@@ -18,6 +18,10 @@ on:
         description: Release the server to the shared host
         type: boolean
         default: true
+      ios:
+        description: Upload an iOS build to TestFlight
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -45,3 +49,10 @@ jobs:
       EC2_USER: ${{ secrets.EC2_USER }}
       EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
       EC2_SSH_KNOWN_HOSTS: ${{ secrets.EC2_SSH_KNOWN_HOSTS }}
+
+  # Server-only apps delete this job and the `ios` input above.
+  ios:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.ios))
+    uses: ./.github/workflows/testflight.yml
+    secrets: inherit

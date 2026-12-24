@@ -1,0 +1,38 @@
+{
+  "app": "spending",
+  "appId": "6851472233",
+  "bundleId": "com.jimgreco.spending",
+  "teamId": "V6JPQCD336",
+  "certificateSha256": "7fb57dbf0cd7923f9ba97d8801824de79e1ba235dbe78d4a821f8195c30f0bf8",
+  "certificateSha1": "963A7A5107DB8D4C141371C285F71CCAE84A5452",
+  "testerEmailSha256s": [
+    "a46343858cf3e5e2fda6339f7063190f295ece10dea50979932e69ec57ea4baa"
+  ],
+  "groups": [
+    {
+      "id": "0812da14-f939-485f-98cd-eb12b25b0b78",
+      "name": "Family",
+      "internal": true,
+      "testers": 1,
+      "automatic": true
+    }
+  ],
+  "profiles": {
+    "app": {
+      "uuid": "45f099fb-95a2-4e86-8ccd-3b7179155ac2",
+      "name": "Spending App Store",
+      "bundleId": "com.jimgreco.spending",
+      "groups": [],
+      "appleSignin": [],
+      "push": null
+    }
+  },
+  "marketingVersion": "1.0",
+  "buildAudience": "APP_STORE_ELIGIBLE",
+  "apiOrigin": "https://spending-analyzer.jim-greco.com",
+  "infoPlists": [
+    "ios/Info.plist"
+  ],
+  "configuredPlistKeys": [],
+  "allowApprovedIndividualTesters": true
+}

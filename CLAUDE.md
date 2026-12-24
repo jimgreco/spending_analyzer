@@ -24,6 +24,16 @@ spending/
 
 ---
 
+## iPhone App
+
+`ios/` is a SwiftUI app over the same API; `ios/README.md` covers sign-in, demo mode and
+TestFlight. `get_current_user` accepts its bearer token (`/auth/app/token`) or the web
+session cookie. Changing the shape of `/auth/me`, `/api/stats`, `/api/transactions`,
+`/api/tags`, `/api/uploads`, `/api/upload/jobs` or `/api/plaid/status` can break installed
+apps: add fields, don't rename or remove them.
+
+---
+
 ## Running Locally
 
 ```bash
@@ -141,6 +151,7 @@ Environment variables (set via EBS console or `eb setenv`):
 | Method | Path | Notes |
 |--------|------|-------|
 | GET | `/api/transactions` | Paginated. Params: `page`, `per_page`, `source`, `tag`, `tag_match` ('any'/'all'), `search`, `date_from`, `date_to`, `card_last4`, `import_file`, `sort_by`, `sort_dir`, `status`. Returns `tags` array per transaction. |
+| GET | `/api/transactions/{id}` | One row, same shape as the list |
 | PATCH | `/api/transactions/{id}` | Update `source` on a single tx |
 | DELETE | `/api/transactions/{id}` | Soft-delete (status → 'deleted') |
 | POST | `/api/transactions/bulk-delete` | Bulk soft-delete |
