@@ -29,7 +29,10 @@ def validate_verify(text):
     assert not re.search(r'\b(?:docker-compose|compose\s+(?:up|down|restart|build))\b', text)
     assert not re.search(r'\b(?:workflow_run|pull_request_target)\b', text)
     assert not re.search(r'\b(?:docker\s+(?:push|login)|gh\s+workflow\s+run)\b', text)
-    assert workflow['jobs']['required']['needs'] == ['tests', 'image', 'ios-tests']
+    assert workflow['jobs']['required']['needs'] == ['changes', 'tests', 'image', 'ios-tests']
+    # iOS tests may be skipped only when detection ran and said so; main always runs them.
+    assert workflow['jobs']['ios-tests']['if'] == "${{ !cancelled() && needs.changes.outputs.ios != 'false' }}"
+    assert 'if [ "$GITHUB_EVENT_NAME" = pull_request ]' in workflow['jobs']['changes']['steps'][-1]['run']
     assert workflow['jobs']['image']['runs-on'] == 'ubuntu-24.04-arm'
     assert '--platform linux/arm64' in workflow['jobs']['image']['steps'][-1]['run']
     for job in workflow['jobs'].values():
@@ -94,7 +97,7 @@ def validate_manifest(manifest):
 class WorkflowSet(unittest.TestCase):
     def test_only_the_standard_workflows_exist(self):
         names = {p.name for p in (ROOT / '.github/workflows').iterdir()}
-        self.assertEqual(names, {'codeql.yml', 'release.yml', 'verify.yml',
+        self.assertEqual(names, {'claude-review.yml', 'codeql.yml', 'release.yml', 'verify.yml',
                                  'testflight.yml', 'verify-testflight.yml'})
 
 
