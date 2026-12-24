@@ -12,8 +12,11 @@ The app is one FastAPI file (`webapp/app.py`), one page (`webapp/index.html`) an
 ```bash
 pip install -r webapp/requirements.txt
 python -m unittest discover -s tests -v
-python -m unittest discover -s webapp -p 'test_*.py' -v
+SPENDING_TEST_DATABASE_URL=postgresql://localhost/spending_test \
+  python -m unittest discover -s webapp -p 'test_*.py' -v
 ```
+Without `SPENDING_TEST_DATABASE_URL` (a disposable local database whose name ends in `_test`) most API tests are skipped; a run that skipped them does not count.
+
 `verify.yml` requires both, plus the iPhone app's tests (needs Xcode):
 ```bash
 cd ios && xcodebuild -project Spending.xcodeproj -scheme Spending -destination 'platform=iOS Simulator,name=iPhone 17' test
@@ -24,6 +27,8 @@ cd ios && xcodebuild -project Spending.xcodeproj -scheme Spending -destination '
 
 ```bash
 # .env at the repo root: LOCAL_DEV=true and DATABASE_URL for the local Postgres (see CLAUDE.md)
+# Once, for an empty local database (the server never creates its own tables):
+MIGRATION_DATABASE_URL=postgresql://localhost/spending python webapp/migrate.py
 cd webapp && python -m uvicorn app:app --reload --port 8000
 ```
 `LOCAL_DEV=true` skips Google sign-in and creates a local test user. Open `http://localhost:8000`. Never point a local run at the production database.
