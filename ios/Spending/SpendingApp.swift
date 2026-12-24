@@ -3,11 +3,13 @@ import SwiftUI
 @main
 struct SpendingApp: App {
     @State private var session = Session()
+    @State private var lock = AppLock()
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(session)
+                .environment(lock)
                 .task { await session.restore() }
         }
     }
@@ -15,7 +17,16 @@ struct SpendingApp: App {
 
 struct RootView: View {
     @Environment(Session.self) private var session
+    @Environment(AppLock.self) private var lock
+    @Environment(\.scenePhase) private var scenePhase
     @State private var openError: String?
+    @State private var shield = ShieldWindow()
+
+    private var isSignedIn: Bool { session.user != nil }
+
+    /// Hides the ledger in the app switcher as well as while locked. The sign-in
+    /// sheet makes the app inactive, so there is no cover before sign-in.
+    private var shieldVisible: Bool { isSignedIn && (scenePhase != .active || lock.isLocked) }
 
     var body: some View {
         Group {
@@ -39,6 +50,17 @@ struct RootView: View {
             }
         }
         .errorAlert($openError)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { lock.lock() }
+        }
+        // Signing in and restoring finish after the app is already active, so
+        // both changes can be the one that calls for Face ID.
+        .onChange(of: isSignedIn && scenePhase == .active, initial: true) { _, ready in
+            if ready { Task { await lock.unlockAutomaticallyIfNeeded() } }
+        }
+        .onChange(of: shieldVisible, initial: true) { _, visible in
+            shield.setVisible(visible) { ShieldView().environment(lock) }
+        }
     }
 }
 

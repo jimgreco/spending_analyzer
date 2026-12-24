@@ -11,6 +11,10 @@ A SwiftUI app (iOS 26) for the Spending website's data. No third-party packages.
 - **Import:** upload PDF or CSV statements, also by sharing one from another app;
   sync connected banks. Connecting a bank and managing tags or access stay on the website.
 
+- **Lock:** Face ID (or the passcode) locks the app whenever you leave it, and the app
+  switcher shows a cover instead of transactions. On an iPhone without a passcode there
+  is nothing to check, so it opens unlocked.
+
 ## How sign-in works
 
 The app opens `/auth/login?app_challenge=<PKCE S256>` in the system sign-in sheet, so it
@@ -26,7 +30,7 @@ out every phone and browser.
 
 Open `Spending.xcodeproj`. The folders are synchronized groups: a new file in `Spending/` or
 `SpendingTests/` is picked up without editing the project. Launch a debug build with `-demo`
-for made-up data and no sign-in (`-tab review` picks the first screen). For a local
+for made-up data, no sign-in and no lock (`-tab review` picks the first screen). For a local
 server, set the `API_BASE_URL` build setting.
 
 `verify.yml` runs the tests on a simulator and saves a picture of every screen as the

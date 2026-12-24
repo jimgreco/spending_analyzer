@@ -176,3 +176,50 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(Set(list.rows.map(\.id)).count, list.rows.count)
     }
 }
+
+@MainActor
+final class AppLockTests: XCTestCase {
+    private func makeLock(_ outcome: AppLock.Outcome, onPrompt: @escaping () -> Void = {}) -> AppLock {
+        AppLock(isEnabled: true) { onPrompt(); return outcome }
+    }
+
+    func testStartsLockedAndLocksAgain() async {
+        let lock = makeLock(.unlocked)
+        XCTAssertTrue(lock.isLocked)
+        await lock.unlock()
+        XCTAssertFalse(lock.isLocked)
+        lock.lock()
+        XCTAssertTrue(lock.isLocked)
+    }
+
+    func testCancellingStaysLockedAndPromptsOnlyOncePerLock() async {
+        var prompts = 0
+        let lock = makeLock(.cancelled) { prompts += 1 }
+        await lock.unlockAutomaticallyIfNeeded()
+        await lock.unlockAutomaticallyIfNeeded()
+        XCTAssertTrue(lock.isLocked)
+        XCTAssertEqual(prompts, 1)
+        lock.lock()
+        await lock.unlockAutomaticallyIfNeeded()
+        XCTAssertEqual(prompts, 2)
+    }
+
+    func testAFailureStaysLockedAndSaysWhy() async {
+        let lock = makeLock(.unavailable("Face ID is locked."))
+        await lock.unlock()
+        XCTAssertTrue(lock.isLocked)
+        XCTAssertEqual(lock.message, "Face ID is locked.")
+    }
+
+    func testWithoutAPasscodeThereIsNothingToCheck() async {
+        let lock = makeLock(.noPasscode)
+        await lock.unlock()
+        XCTAssertFalse(lock.isLocked)
+    }
+
+    func testDemoIsNeverLocked() {
+        let lock = AppLock(isEnabled: false) { .cancelled }
+        lock.lock()
+        XCTAssertFalse(lock.isLocked)
+    }
+}
