@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   testflight:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 45
     environment: production
     permissions:
@@ -41,6 +41,7 @@ jobs:
     - uses: jimgreco/release-tools/ios/prepare@bfd9d14bb12907b74bceaa28b7c0382fb3549ea6
       with:
         policy: .github/scripts/release-policy.json
+        xcode-candidates: /Applications/Xcode.app
         app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
         app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
         app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_API_KEY }}

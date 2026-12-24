@@ -89,22 +89,18 @@ jobs:
     needs: changes
     # Runs unless detection said it is safe to skip, so a failed detection never skips.
     if: ${{ !cancelled() && needs.changes.outputs.ios != 'false' }}
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
     - uses: actions/checkout@v5
       with:
         fetch-depth: 0
-    - name: Select Xcode
+    - name: Select Xcode 27
       run: |
         set -euo pipefail
-        for path in /Applications/Xcode_26.2.app /Applications/Xcode_26.1.app /Applications/Xcode_26.0.app /Applications/Xcode_26.app /Applications/Xcode.app; do
-          if [ -d "$path" ]; then
-            sudo xcode-select -s "$path/Contents/Developer"
-            break
-          fi
-        done
-        xcodebuild -version
+        # The image's default is its newest released Xcode, never a beta.
+        sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+        xcodebuild -version | grep '^Xcode 27'
     - name: Prepare iOS simulator
       id: simulator
       run: |
@@ -124,7 +120,10 @@ jobs:
           end
 
           runtimes = JSON.parse(STDIN.read).fetch("runtimes").select do |candidate|
-            candidate["isAvailable"] && candidate["platform"] == "iOS"
+            # Some releases, such as iOS 27.1, run only on the iPhone Duo.
+            candidate["isAvailable"] && candidate["platform"] == "iOS" &&
+              candidate["supportedDeviceTypes"].to_a.any? { |type| type["identifier"].to_s.end_with?(".iPhone-17") } &&
+              (version_key(candidate["version"]).first(2) <=> version_key(ENV.fetch("SIMULATOR_SDK_VERSION")).first(2)) <= 0
           end
           matching = runtimes.select do |candidate|
             candidate["version"].to_s == ENV.fetch("SIMULATOR_SDK_VERSION")
@@ -140,8 +139,8 @@ jobs:
             candidate["name"].to_s.include?("iPhone")
           end
           preferred = [
-            "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro",
             "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+            "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro",
             "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro",
             "com.apple.CoreSimulator.SimDeviceType.iPhone-16",
             "com.apple.CoreSimulator.SimDeviceType.iPhone-15-Pro",
@@ -157,8 +156,8 @@ jobs:
         ')
 
         udid=$(xcrun simctl create "Spending CI" "$device_type" "$runtime")
-        xcrun simctl boot "$udid" || true
-        xcrun simctl bootstatus "$udid" -b
+        # Left shut down: xcodebuild starts it after the build. On the xcode-27 image a
+        # running simulator slows the build until it times out (actions/runner-images#15553).
         echo "destination=platform=iOS Simulator,id=$udid" >> "$GITHUB_OUTPUT"
         echo "udid=$udid" >> "$GITHUB_OUTPUT"
     - name: Run iOS unit tests
@@ -173,13 +172,18 @@ jobs:
           -derivedDataPath "$RUNNER_TEMP/derived" \
           CODE_SIGNING_ALLOWED=NO \
           test
+    # Pictures are a convenience; the tests above decide. The simulator can stall on
+    # the xcode-27 image (actions/runner-images#15553), so give up instead of failing.
     - name: Take a picture of each screen
+      continue-on-error: true
+      timeout-minutes: 8
       env:
         UDID: ${{ steps.simulator.outputs.udid }}
       run: |
         set -euo pipefail
         app="$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Spending.app"
         mkdir -p "$RUNNER_TEMP/screens"
+        xcrun simctl bootstatus "$UDID" -b
         xcrun simctl install "$UDID" "$app"
         xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100
         for look in light dark; do
@@ -194,6 +198,7 @@ jobs:
       with:
         name: ios-screens
         path: ${{ runner.temp }}/screens
+        if-no-files-found: warn
         retention-days: 14
 
   required:
