@@ -13,13 +13,13 @@ spending/
 ├── .env                    # Secrets (DATABASE_URL, API keys, OAuth creds) — not committed
 ├── samples/                # Sample statement files for testing
 └── webapp/
-    ├── app.py              # FastAPI backend (~1000 lines, single file)
-    ├── index.html          # Single-page frontend — all HTML/CSS/JS inline (~2000 lines)
+    ├── app.py              # FastAPI backend (~3,800 lines, single file)
+    ├── index.html          # Single-page frontend — all HTML/CSS/JS inline (~4,600 lines)
     ├── requirements.txt
     ├── runtime.txt         # python-3.11.9 (used by EBS)
     ├── run.sh              # Local dev start script (not deployed)
-    ├── Procfile            # Deployment: web: uvicorn app:app --host 0.0.0.0 --port $PORT
-    └── .elasticbeanstalk/  # EBS CLI config (not committed) — deploy from webapp/ dir
+    ├── Procfile            # Deployment: web: uvicorn app:app --host 0.0.0.0 --port $PORT --workers 4
+    └── .elasticbeanstalk/  # EBS CLI config (`config.yml` is committed) — deploy from webapp/ dir
 ```
 
 ---
@@ -78,7 +78,7 @@ git commit -m "message"
 git push origin main   # remote: git@github.com:jimgreco/spending_analyzer.git
 ```
 
-### Elastic Beanstalk (production)
+### Elastic Beanstalk (legacy)
 Deployed from the `webapp/` subdirectory using the EB CLI.
 
 - **App:** `spending-analyzer`
@@ -137,7 +137,7 @@ Environment variables (set via EBS console or `eb setenv`):
 
 **Schema upgrades** for the adopted production database are the versioned `SCHEMA_UPGRADES` in `app.py`, applied only by `migrate.py`; each one bumps `schema-contract.json` (`version` plus the new catalog objects). The older list below is the frozen v1 initializer.
 
-**Migrations** live at the bottom of `app.py` as a list of `(name, sql)` tuples. Each runs in its own transaction on startup — failures are logged and skipped, never blocking.
+**Legacy migrations** are a list of `(name, sql)` tuples inside `_initialize_legacy_schema_and_data()` in `app.py`. `migrate.py` runs them only when initializing an empty database; startup never runs them and only checks the schema contract (`assert_schema_compatible`).
 
 **Tags** are global per user. A transaction can have zero or more tags (many-to-many via `transaction_tags`). Tag names are unique per user. Tags have an `excluded_from_spending` boolean — transactions are excluded from spending totals when their primary tag or any ancestor group tag is marked excluded (see Tag Exclusion); excluded tags are also hidden from the "By Tag" chips.
 
@@ -185,10 +185,11 @@ Environment variables (set via EBS console or `eb setenv`):
 ### Uploads
 | Method | Path | Notes |
 |--------|------|-------|
-| POST | `/api/upload` | Multipart — parses PDF/CSV, dedupes, assigns tags, returns `{new, dupes}` |
+| POST | `/api/upload` | Multipart — starts a background job per file (parse PDF/CSV, dedupe, assign tags) and returns `{jobs: [{job_id, filename}]}`; progress and the new/duplicate counts come from `/api/upload/status/{job_id}` and `/api/upload/jobs` |
 | GET | `/api/uploads` | List uploaded files |
-| DELETE | `/api/uploads?filename=` | Remove upload record |
-| PATCH | `/api/uploads` | Rename display name |
+| DELETE | `/api/uploads?filename=` | Remove upload record and delete that file's transactions |
+| PATCH | `/api/uploads/rename` | Rename an upload — body: `{old_name, new_name}` |
+| PATCH | `/api/uploads/display-name` | Name a just-completed import — body: `{job_id, new_name}` |
 | PATCH | `/api/uploads/source` | Change source label |
 | PATCH | `/api/uploads/card-last4` | Set card last 4 digits |
 
@@ -209,7 +210,7 @@ Statement and bank copies of one charge are paired by `plaid_client.match_rows` 
 ### Misc
 | Method | Path | Notes |
 |--------|------|-------|
-| GET | `/api/version` | Returns `{sha, timestamp}` from git at startup |
+| GET | `/api/version` | Returns `{sha, timestamp, version}` — from `version.json` when the release baked one in, else from git at startup; `version` is `webapp/VERSION` |
 
 ---
 
@@ -267,7 +268,7 @@ Fixed to bottom of viewport, visible when `selectedIds.size > 0`. Contains:
 - **⚙ Tags** — `openTagModal()` — add, rename, delete, toggle `excluded_from_spending` per tag
 
 ### Version Footer
-`GET /api/version` is fetched on boot; populates `#version-footer` with `<sha> — <timestamp>`.
+`GET /api/version` is fetched on boot; populates `#version-footer` with `v<version> · <sha> — <timestamp>`.
 
 ---
 
@@ -285,7 +286,7 @@ Three dependency levels in `app.py`:
 - `SP ` (Square) — leading prefix
 - `*TST*` / `TST*` / `*TST` (Toast POS) — leading prefix
 
-DB migrations run on startup to retroactively clean existing records.
+Historical cleanup logic is retained in the explicit legacy initializer. Runtime startup and existing-schema adoption never run it.
 
 ### File Parsing Pipeline
 `parse_file_bytes(content, filename)` — AI-only, no hand-coded parsers:
@@ -330,4 +331,4 @@ A transaction is excluded from spending totals when its **primary tag**, or any 
 Card/issuer chips are color-coded dynamically — no hard-coded color map. `allSources` is populated (sorted alphabetically) in `renderUploadHistory()`. `sourceColor(src)` returns a color from `CAT_PALETTE` by alphabetical index. `contrastText(hex)` auto-picks black or white text for readability.
 
 ### CSS Variables (dark theme)
-`--bg`, `--bg-soft`, `--surface`, `--border`, `--text`, `--muted`, `--accent` (#6366f1 indigo), `--accent2` (#22d3ee cyan), `--red`, `--green`
+`--bg`, `--surface`, `--surface-2`, `--border`, `--text`, `--muted`, `--accent` (#6d70f0 indigo), `--accent2` (#22d3ee cyan), `--red`, `--green`, `--amber`

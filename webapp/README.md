@@ -15,6 +15,9 @@ docker run -d --name pg -e POSTGRES_DB=spending \
   -e POSTGRES_USER=spending -e POSTGRES_PASSWORD=spending \
   -p 5432:5432 postgres:16-alpine
 
+# Once, for an empty database (the server never creates its own tables):
+MIGRATION_DATABASE_URL=postgresql://spending:spending@localhost/spending python migrate.py
+
 # Run the app
 DATABASE_URL=postgresql://spending:spending@localhost/spending python app.py
 ```
@@ -34,7 +37,7 @@ Open http://localhost:8000
 
 Categorization
 sends one decision request per transaction in batches of 20 (up to three concurrent
-requests), with the guide and up to six relevant manual examples per row. It uses
+requests), with the guide and up to eight relevant manual examples per row. It uses
 no direct merchant-history bypass. The upgrade applies to new imports and does
 not recategorize existing transactions.
 
@@ -101,7 +104,7 @@ these are set:
 
 How it behaves:
 
-- **Connected banks** on the Import page. Only the owner can connect, configure
+- **Connected banks** on the Banks page. Only the owner can connect, configure
   or disconnect; editors can press **Sync now**; read-only users do not see it.
 - A new connection imports nothing until each account is given a **source
   label** (use the same label as that card's statements), an **Import from**
@@ -368,11 +371,11 @@ configuration. See
 
 ## Usage
 
-1. **Drop files** anywhere on the page (or click "Upload Statements")
+1. **Drop files** anywhere on the page (or open **Imports** and click the upload zone)
 2. Supported: PDF exports from Chase, Apple Card, Citi, Coinbase, BofA + their CSV exports
 3. Files are **deduplicated** automatically — safe to re-upload
-4. **Edit category** to correct a primary tag and decide whether future imports should learn from it
-5. **Click a donut slice** to filter the table to that category
+4. **Edit category** to correct a primary tag; future imports learn from it
+5. **Click a By tag bar** to filter the table to that tag
 
 ## Database startup
 
