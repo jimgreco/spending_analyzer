@@ -172,7 +172,11 @@ jobs:
           -derivedDataPath "$RUNNER_TEMP/derived" \
           CODE_SIGNING_ALLOWED=NO \
           test
+    # Pictures are a convenience; the tests above decide. The simulator can stall on
+    # the xcode-27 image (actions/runner-images#15553), so give up instead of failing.
     - name: Take a picture of each screen
+      continue-on-error: true
+      timeout-minutes: 8
       env:
         UDID: ${{ steps.simulator.outputs.udid }}
       run: |
@@ -194,6 +198,7 @@ jobs:
       with:
         name: ios-screens
         path: ${{ runner.temp }}/screens
+        if-no-files-found: warn
         retention-days: 14
 
   required:
