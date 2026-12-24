@@ -35,15 +35,13 @@ server, set the `API_BASE_URL` build setting.
 ## Release (TestFlight)
 
 As in the other apps, a push to `main` runs `verify`, then `testflight.yml` uploads a
-build through `jimgreco/release-tools/ios`. Owner steps, once:
+build through `jimgreco/release-tools/ios`. Set up on 2026-12-24: App ID
+`com.jimgreco.spending` (no extra capabilities), App Store profile `Spending App Store`
+(existing distribution certificate, expires 2027-05-12), App Store Connect record
+"Spending by Jim Greco" and the internal TestFlight group `Family`. Their IDs are in
+`.github/scripts/release-policy.json`; `discover-audience` in release-tools prints
+`appId` and `groups` (GET only). A new profile needs its lowercase UUID there.
 
-1. **Developer portal:** App ID `com.jimgreco.spending` (no extra capabilities) and an App
-   Store provisioning profile for it named `Spending App Store`, using the existing
-   distribution certificate.
-2. **App Store Connect:** an app record for that bundle ID, and an internal TestFlight
-   group with yourself in it. If the name "Spending" is taken, choose another there.
-3. **`.github/scripts/release-policy.json`:** fill `appId`, `profiles.app.uuid` (lowercase)
-   and `groups`. `discover-audience` in release-tools prints `appId` and `groups` (GET only).
-4. **Secrets** (repository, or the `production` environment): `APP_STORE_CONNECT_KEY_ID`,
-   `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_API_KEY`, `IOS_DIST_CERT_P12`,
-   `IOS_DIST_CERT_PASSWORD`, `KEYCHAIN_PASSWORD`, the same values as the other apps.
+Owner step, once: add the secrets (repository, or the `production` environment): `APP_STORE_CONNECT_KEY_ID`,
+`APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_API_KEY`, `IOS_DIST_CERT_P12`,
+`IOS_DIST_CERT_PASSWORD`, `KEYCHAIN_PASSWORD`, the same values as the other apps.
