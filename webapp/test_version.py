@@ -8,7 +8,7 @@ class VersionTests(unittest.TestCase):
     def test_api_and_openapi_expose_marketing_version_with_build_metadata(self):
         client = TestClient(app.app)
         version = client.get('/api/version').json()
-        self.assertEqual(version['version'], '1.3.0')
+        self.assertEqual(version['version'], '1.5.0')
         self.assertIn('sha', version)
         self.assertIn('timestamp', version)
         self.assertEqual(app.app.version, version['version'])
