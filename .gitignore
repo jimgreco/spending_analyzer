@@ -1,7 +1,8 @@
 .DS_Store
 .env
 samples/
-.claude/
+.claude/*
+!.claude/skills/
 __pycache__/
 *.pyc
 *.pyo
