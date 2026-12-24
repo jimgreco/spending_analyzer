@@ -4,7 +4,7 @@
 Migrated from Elastic Beanstalk to a consolidated EC2 instance (`18.219.163.101`).
 
 ### Infrastructure Details
-- **Runtime**: Python 3.11-slim Docker container.
+- **Runtime**: Python 3.11-alpine Docker container.
 - **Database**: Local Dockerized PostgreSQL (shared with Macros app).
 - **CI/CD**: GitHub Actions auto-deploy on push to `main`.
 
@@ -14,7 +14,7 @@ server-release workflow: it pushes an exact-commit ARM64 image to GHCR and repla
 only the `spending` service on the host. See `docs/deploy.md`.
 
 ## Key Patches
-- **Schema Initialization**: `webapp/app.py` was patched to wrap `cur.execute(SCHEMA)` in a try-except block to handle `SERIAL` sequence conflicts when starting on an existing database.
+- **Schema Initialization**: the server no longer creates or repairs tables on start; startup only checks the schema contract. `webapp/migrate.py` (with `MIGRATION_DATABASE_URL`) prepares the schema as a separate step.
 - **Internal Networking**: Database URL is `postgresql://admin:${DB_PASSWORD}@db:5432/spending`.
 
 ## Environment Variables (Production)
