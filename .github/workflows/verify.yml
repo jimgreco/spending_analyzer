@@ -120,7 +120,10 @@ jobs:
           end
 
           runtimes = JSON.parse(STDIN.read).fetch("runtimes").select do |candidate|
-            candidate["isAvailable"] && candidate["platform"] == "iOS"
+            # Some releases, such as iOS 27.1, run only on the iPhone Duo.
+            candidate["isAvailable"] && candidate["platform"] == "iOS" &&
+              candidate["supportedDeviceTypes"].to_a.any? { |type| type["identifier"].to_s.end_with?(".iPhone-17") } &&
+              (version_key(candidate["version"]).first(2) <=> version_key(ENV.fetch("SIMULATOR_SDK_VERSION")).first(2)) <= 0
           end
           matching = runtimes.select do |candidate|
             candidate["version"].to_s == ENV.fetch("SIMULATOR_SDK_VERSION")
@@ -136,8 +139,8 @@ jobs:
             candidate["name"].to_s.include?("iPhone")
           end
           preferred = [
-            "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro",
             "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+            "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro",
             "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro",
             "com.apple.CoreSimulator.SimDeviceType.iPhone-16",
             "com.apple.CoreSimulator.SimDeviceType.iPhone-15-Pro",
