@@ -156,8 +156,8 @@ jobs:
         ')
 
         udid=$(xcrun simctl create "Spending CI" "$device_type" "$runtime")
-        xcrun simctl boot "$udid" || true
-        xcrun simctl bootstatus "$udid" -b
+        # Left shut down: xcodebuild starts it after the build. On the xcode-27 image a
+        # running simulator slows the build until it times out (actions/runner-images#15553).
         echo "destination=platform=iOS Simulator,id=$udid" >> "$GITHUB_OUTPUT"
         echo "udid=$udid" >> "$GITHUB_OUTPUT"
     - name: Run iOS unit tests
@@ -179,6 +179,7 @@ jobs:
         set -euo pipefail
         app="$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Spending.app"
         mkdir -p "$RUNNER_TEMP/screens"
+        xcrun simctl bootstatus "$UDID" -b
         xcrun simctl install "$UDID" "$app"
         xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100
         for look in light dark; do
