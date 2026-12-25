@@ -86,7 +86,7 @@ jobs:
           test "$(docker image inspect --format '{{.Architecture}}' spending-validation:${{ github.sha }})" = arm64
 
   # iOS unit tests. No secrets and no server: the app runs on its
-  # built-in demo data, and each screen is saved as a picture to look at.
+  # built-in demo data. Pictures of its screens: app-store-screenshots.yml, by hand.
   ios-tests:
     needs: changes
     # Runs unless detection said it is safe to skip, so a failed detection never skips.
@@ -174,34 +174,6 @@ jobs:
           -derivedDataPath "$RUNNER_TEMP/derived" \
           CODE_SIGNING_ALLOWED=NO \
           test
-    # Pictures are a convenience; the tests above decide. The simulator can stall on
-    # the xcode-27 image (actions/runner-images#15553), so give up instead of failing.
-    - name: Take a picture of each screen
-      continue-on-error: true
-      timeout-minutes: 8
-      env:
-        UDID: ${{ steps.simulator.outputs.udid }}
-      run: |
-        set -euo pipefail
-        app="$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Spending.app"
-        mkdir -p "$RUNNER_TEMP/screens"
-        xcrun simctl bootstatus "$UDID" -b
-        xcrun simctl install "$UDID" "$app"
-        xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100
-        for look in light dark; do
-          xcrun simctl ui "$UDID" appearance "$look"
-          for tab in overview transactions review import; do
-            xcrun simctl launch --terminate-running-process "$UDID" com.jimgreco.spending -demo -tab "$tab"
-            sleep 8
-            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/screens/$tab-$look.png"
-          done
-        done
-    - uses: actions/upload-artifact@v4
-      with:
-        name: ios-screens
-        path: ${{ runner.temp }}/screens
-        if-no-files-found: warn
-        retention-days: 14
 
   required:
     name: Required Checks
