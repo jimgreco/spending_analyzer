@@ -10,8 +10,9 @@ permissions:
   contents: read
 
 jobs:
-  # Pull requests skip the iOS tests when no changed file can affect the app.
-  # Anything not listed here, and every run on main, still runs them.
+  # The iOS tests run only on pull requests, and only when a changed file can
+  # affect the app. Runs on main skip them, so a release never waits for a GitHub
+  # Mac to repeat them: they passed in the pull request.
   changes:
     name: Detect iOS changes
     runs-on: ubuntu-latest
@@ -28,8 +29,9 @@ jobs:
           NOT_IOS: '^(webapp/|tests/|docs/|\.claude/|[^/]+\.md$)'
         run: |
           set -euo pipefail
-          ios=true
+          ios=false
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            ios=true
             changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
             may_affect_ios=$(grep -vE "$NOT_IOS" <<<"$changed") || test $? -eq 1
             if [ -n "$changed" ] && [ -z "$may_affect_ios" ]; then ios=false; fi
