@@ -98,7 +98,13 @@ class WorkflowSet(unittest.TestCase):
     def test_only_the_standard_workflows_exist(self):
         names = {p.name for p in (ROOT / '.github/workflows').iterdir()}
         self.assertEqual(names, {'claude-review.yml', 'codeql.yml', 'release.yml', 'verify.yml',
-                                 'testflight.yml', 'verify-testflight.yml'})
+                                 'testflight.yml', 'verify-testflight.yml',
+                                 'app-store-screenshots.yml'})
+
+    def test_screenshots_are_taken_only_by_hand(self):
+        shots = (ROOT / '.github/workflows/app-store-screenshots.yml').read_text()
+        self.assertIn('on:\n  workflow_dispatch:\n\n', shots)
+        self.assertNotIn('simctl io', (ROOT / '.github/workflows/verify.yml').read_text())
 
 
 class VerifyWorkflow(unittest.TestCase):

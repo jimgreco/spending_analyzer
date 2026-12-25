@@ -33,8 +33,8 @@ Open `Spending.xcodeproj`. The folders are synchronized groups: a new file in `S
 for made-up data, no sign-in and no lock (`-tab review` picks the first screen). For a local
 server, set the `API_BASE_URL` build setting.
 
-`verify.yml` runs the tests on a simulator and saves a picture of every screen as the
-`ios-screens` artifact.
+`verify.yml` runs the tests on a simulator. For a picture of every screen, run the
+`Screenshots` workflow by hand; they are its `ios-screens` artifact.
 
 ## Release (TestFlight)
 
