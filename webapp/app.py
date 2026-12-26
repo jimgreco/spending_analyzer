@@ -1228,6 +1228,15 @@ app = FastAPI(title="Spending Dashboard", version=APP_VERSION)
 app.add_middleware(
     CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
+@app.exception_handler(psycopg2.DataError)
+def _invalid_request_value(request: Request, exc: psycopg2.DataError):
+    """A value the database cannot read as its column's type (an impossible date,
+    a negative page size) is the caller's mistake, not a server error. db() has
+    already rolled back. The database message can quote row data, so it is not returned."""
+    print(f"[invalid value] {request.method} {request.url.path}: {type(exc).__name__}")
+    return JSONResponse({"detail": "Invalid request value"}, status_code=422)
+
+
 def _get_git_version() -> dict:
     # Check for baked-in version file first (written by deploy script)
     version_file = os.path.join(os.path.dirname(__file__), "version.json")
@@ -1481,7 +1490,8 @@ def _apply_tag_filter(where, params, tag, tag_match, uid):
         for tname in exact:
             clauses.append(_TAG_MATCH_EXACT)
             params.extend([uid, tname])
-        where.append("(" + " OR ".join(clauses) + ")")
+        if clauses:  # an unfinished '__exact:' token names no tag
+            where.append("(" + " OR ".join(clauses) + ")")
     return where, params
 
 class CategorizationGuideUpdate(BaseModel):
@@ -3141,10 +3151,13 @@ def rename_tag(body: TagRename, user: dict = Depends(require_edit)):
     if old_name == new_name: return {"ok": True, "name": new_name}
     with db() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                "UPDATE tags SET name=%s WHERE user_id=%s AND name=%s RETURNING id",
-                (new_name, uid, old_name)
-            )
+            try:
+                cur.execute(
+                    "UPDATE tags SET name=%s WHERE user_id=%s AND name=%s RETURNING id",
+                    (new_name, uid, old_name)
+                )
+            except psycopg2.errors.UniqueViolation:
+                raise HTTPException(409, "Tag already exists") from None
             if cur.rowcount == 0: raise HTTPException(404, "Tag not found")
     return {"ok": True, "old_name": old_name, "name": new_name}
 
