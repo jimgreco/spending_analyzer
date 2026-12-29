@@ -8,9 +8,6 @@ from collections import Counter
 from decimal import Decimal
 
 
-TYPES = ("expense", "income", "transfer", "refund")
-
-
 def sign_issue(kind, amount):
     """Report a sign that conflicts with a reviewed type, without changing it."""
     if kind is None:

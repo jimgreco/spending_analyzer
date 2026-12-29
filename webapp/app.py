@@ -21,7 +21,6 @@ from urllib.parse import urlencode
 
 import httpx
 import pdfplumber
-import pandas as pd
 import psycopg2
 import psycopg2.extras
 import psycopg2.pool
