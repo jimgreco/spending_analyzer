@@ -164,8 +164,8 @@ body[data-page=banks]   [data-show]:not([data-show~=banks]){display:none!importa
 .btn-sm{height:28px;padding:0 10px;font-size:.76rem}
 .btn-ghost{background:transparent;color:var(--muted)}
 .btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
-#active-filter,#donut-filter,#tag-filter{font-size:.68rem;color:var(--accent2);cursor:pointer;text-transform:none;letter-spacing:0;font-weight:400}
-#active-filter:hover,#donut-filter:hover,#tag-filter:hover{text-decoration:underline}
+#active-filter,#tag-filter{font-size:.68rem;color:var(--accent2);cursor:pointer;text-transform:none;letter-spacing:0;font-weight:400}
+#active-filter:hover,#tag-filter:hover{text-decoration:underline}
 
 /* ── Table toolbar + status tabs ─────────────────────────────────────────── */
 .table-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;padding:7px 10px;
@@ -178,8 +178,6 @@ body[data-page=banks]   [data-show]:not([data-show~=banks]){display:none!importa
 .status-tab[data-status=review].active{color:var(--amber)}
 .status-tab[data-status=deleted].active{color:#f87171}
 .status-tab[data-status=deduped].active{color:var(--amber)}
-.status-tab .tab-count{display:inline-block;background:rgba(255,255,255,.08);
-  border-radius:999px;padding:0 6px;font-size:.68rem;margin-left:4px}
 #status-hint{font-size:.74rem;color:var(--muted)}
 #purge-deduped-btn{background:none;border:1px solid var(--red);color:var(--red);border-radius:6px;padding:0 10px;height:24px;font-size:.74rem;cursor:pointer}
 .toolbar-right{margin-left:auto;display:flex;align-items:center;gap:8px}
@@ -235,10 +233,6 @@ td.card-cell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nil{color:var(--faint)}
 .source-tag{display:inline-block;padding:1px 7px;border-radius:4px;font-size:.68rem;font-weight:600;
   max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
-.pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.75rem;
-  font-weight:500;cursor:pointer;transition:opacity .15s;border:2px solid transparent}
-.pill:hover{opacity:.75}
-.pill.edited{border-color:var(--amber)}
 .pill-select{background:var(--bg);border:1px solid var(--accent);color:var(--text);
   border-radius:6px;font-size:.75rem;padding:2px 4px;cursor:pointer;outline:none}
 .pagination{display:flex;justify-content:center;align-items:center;gap:8px;
@@ -330,10 +324,6 @@ tr:hover .tag-clear-all-btn,.tag-clear-all-btn:focus-visible{opacity:1}
 .tag-chip.primary{background:rgba(109,112,240,.32);color:#e3e4ff;font-weight:600}
 .tag-chip.implicit{background:transparent;color:var(--faint);padding:0 4px;border:1px solid var(--border)}
 .tag-chip.implicit .tag-chip-del{display:none}
-.primary-set-btn{background:none;border:1px dashed rgba(99,102,241,.4);color:var(--muted);
-  border-radius:999px;padding:0 5px;font-size:.65rem;cursor:pointer;line-height:18px;
-  transition:all .15s}
-.primary-set-btn:hover{border-color:var(--accent);color:var(--accent)}
 
 /* ── Tag hierarchy (By tag list) ─────────────────────────────────────────── */
 .tag-group{display:flex;flex-direction:column;gap:2px}
@@ -369,15 +359,6 @@ tr:hover .tag-clear-all-btn,.tag-clear-all-btn:focus-visible{opacity:1}
 @keyframes slideIn{from{transform:translateX(120%);opacity:0} to{transform:translateX(0);opacity:1}}
 
 /* ── Category manager modal ─────────────────────────────────────────────── */
-#cat-modal-overlay{
-  position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:400;
-  display:none;align-items:center;justify-content:center}
-#cat-modal-overlay.open{display:flex}
-#cat-modal{
-  background:var(--surface);border:1px solid var(--border);border-radius:16px;
-  padding:28px;width:440px;max-width:95vw;max-height:80vh;
-  display:flex;flex-direction:column;gap:14px}
-#cat-modal h2{font-size:1rem;font-weight:700}
 .cat-add-row{display:flex;gap:8px}
 .cat-add-row input{
   flex:1;background:var(--bg);border:1px solid var(--border);color:var(--text);
@@ -387,7 +368,6 @@ tr:hover .tag-clear-all-btn,.tag-clear-all-btn:focus-visible{opacity:1}
   background:var(--accent);border:none;color:#fff;border-radius:8px;
   padding:8px 16px;font-size:.875rem;cursor:pointer;white-space:nowrap}
 .cat-add-row button:hover{opacity:.85}
-#cat-list{overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:3px;min-height:80px}
 .cat-row{
   display:flex;align-items:center;gap:8px;
   padding:6px 8px;border-radius:8px;background:var(--bg)}
@@ -519,7 +499,6 @@ tr:hover .tag-clear-all-btn,.tag-clear-all-btn:focus-visible{opacity:1}
   display:flex;align-items:center;gap:10px;padding:10px 12px;
   background:var(--bg);border:1px solid var(--border);border-radius:10px}
 .invite-email{flex:1;font-size:.85rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.invite-meta{font-size:.75rem;color:var(--muted);white-space:nowrap}
 .invite-status{
   font-size:.72rem;padding:2px 8px;border-radius:10px;white-space:nowrap;
   background:rgba(100,100,100,.15);color:var(--muted)}
@@ -613,11 +592,10 @@ tr:hover .tag-clear-all-btn,.tag-clear-all-btn:focus-visible{opacity:1}
   .bulk-sep{display:none}
   .bulk-summary{min-width:0;flex:1 1 100%}
   #bulk-count{min-width:0}
-  #bulk-cat-select{flex:1 1 100px;min-width:0}
   #bulk-tag-input{flex:1 1 80px;width:auto;min-width:0}
 
   /* Modals */
-  #cat-modal,#tag-modal{padding:20px;width:calc(100vw - 32px)}
+  #tag-modal{padding:20px;width:calc(100vw - 32px)}
   #tag-modal .cat-row{flex-wrap:wrap;row-gap:4px}
   #tag-modal .cat-row-name{flex-basis:100%}
   #invite-modal{padding:20px;width:calc(100vw - 32px)}
@@ -3565,24 +3543,6 @@ function showToast(title, body, type = 'success') {
     <div class="toast-body">${escHtml(body).replace(/\n/g,'<br>')}</div>`;
   container.prepend(el);
   setTimeout(() => el.remove(), 6000);
-}
-
-const ALL_SOURCES = ['Amazon','Apple Card','Bank of America','Citi','Coinbase'];
-
-function startSourceEdit(wrap) {
-  const txId = wrap.dataset.id;
-  const cur  = wrap.dataset.source;
-  const inp  = document.createElement('input');
-  inp.className = 'import-name-input';
-  inp.value = cur;
-  inp.style.cssText = 'background:var(--bg);border:1px solid var(--accent);color:var(--text);border-radius:4px;padding:2px 8px;font-size:.8rem;width:130px';
-  inp.onkeydown = e => {
-    if (e.key === 'Enter') saveSource(txId, inp.value.trim(), wrap);
-    if (e.key === 'Escape') inp.replaceWith(wrap);
-  };
-  inp.onblur = () => { inp.replaceWith(wrap); };
-  wrap.replaceWith(inp);
-  inp.select();
 }
 
 async function saveSource(txId, newSource, wrap) {

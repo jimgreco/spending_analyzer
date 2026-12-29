@@ -15,10 +15,6 @@ def load(name):
     return text, yaml.load(text, Loader=yaml.BaseLoader)
 
 
-def job_text(job):
-    return yaml.dump(job, default_flow_style=False, width=10000)
-
-
 def validate_verify(text):
     workflow = yaml.load(text, Loader=yaml.BaseLoader)
     # Only release.yml calls it; it has no triggers of its own.
