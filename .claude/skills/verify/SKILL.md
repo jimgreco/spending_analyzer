@@ -17,7 +17,7 @@ SPENDING_TEST_DATABASE_URL=postgresql://localhost/spending_test \
 ```
 Without `SPENDING_TEST_DATABASE_URL` (a disposable local database whose name ends in `_test`) most API tests are skipped; a run that skipped them does not count.
 
-`verify.yml` requires both, plus the iPhone app's tests (needs Xcode):
+`verify.yml` requires both, plus, on pull requests that change a file that can affect the app, the iPhone app's tests (needs Xcode):
 ```bash
 cd ios && xcodebuild -project Spending.xcodeproj -scheme Spending -destination 'platform=iOS Simulator,name=iPhone 17' test
 ```
@@ -33,7 +33,7 @@ cd webapp && python -m uvicorn app:app --reload --port 8000
 ```
 `LOCAL_DEV=true` skips Google sign-in and creates a local test user. Open `http://localhost:8000`. Never point a local run at the production database.
 
-iPhone app: launch a debug build in the simulator with `-demo` for made-up data and no sign-in; `-tab review` picks the first screen (`overview`, `transactions`, `review`, `import`). For a local server, set the `API_BASE_URL` build setting. CI saves a picture of every screen, light and dark, as the `ios-screens` artifact.
+iPhone app: launch a debug build in the simulator with `-demo` for made-up data and no sign-in; `-tab review` picks the first screen (`overview`, `transactions`, `review`, `import`). For a local server, set the `API_BASE_URL` build setting. The `Screenshots` workflow, run by hand, saves a picture of every screen, light and dark, as its `ios-screens` artifact.
 
 
 ## 3. Exercise the change
