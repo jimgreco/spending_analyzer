@@ -16,12 +16,16 @@ Releases use the shared server engine in
   superseded pull-request runs and queues releases on `main`.
 - `.github/workflows/verify.yml` — `workflow_call` only. All of Spending's
   checks: synthetic PostgreSQL tests, the ARM64 image build and the iPhone app's
-  simulator tests. No secret
+  simulator tests (pull requests only, and only when a changed file can affect the
+  app; runs on `main` skip them). No secret
   references, no environment, no remote commands. Its `Required Checks` job
   (shown as `verify / Required Checks`) is the branch-protection gate.
 
 - `.github/workflows/testflight.yml` — called by `release.yml`'s `ios` job to upload the
   iPhone app; `verify-testflight.yml` checks an uploaded build. See `ios/README.md`.
+- `.github/workflows/app-store-screenshots.yml` (`Screenshots`) — manual dispatch only.
+  Saves a picture of each iPhone screen as the `ios-screens` artifact; never part of
+  the checks or a release.
 
 `tests/test_release_controls.py` enforces this: only the standard workflows, a
 secret-free verify path, releases only from main after verification, the engine pinned by full commit, no app-local
