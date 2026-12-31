@@ -101,7 +101,7 @@ python app.py           # or: uvicorn app:app --reload --port 8000
 The current runtime is EC2/Docker Compose. `.github/workflows/release.yml` (the
 standard release-tools template) runs on pull requests, pushes to `main` and manual
 dispatch. It always calls `.github/workflows/verify.yml` (synthetic PostgreSQL
-tests, ARM64 image build, iPhone app simulator tests, no secrets referenced); pull requests stop there. On
+tests, ARM64 image build, iPhone app simulator tests on pull requests only, no secrets referenced); pull requests stop there. On
 `main` it then calls the shared `jimgreco/release-tools` server-release workflow (pinned by
 commit, environment `production`). It publishes an exact-commit ARM64 image to GHCR
 and replaces only the `spending` Compose service while keeping its live
