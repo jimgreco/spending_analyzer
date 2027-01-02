@@ -1,0 +1,27 @@
+name: Release retry
+
+# Identical in every iOS app (only the pinned release-tools commit changes).
+# After each Release run that did not pass: if the only thing wrong is a macOS
+# job that GitHub never gave a runner, wait and re-run it, up to four times.
+# A job that really failed is never re-run. No secrets; the app's code is
+# neither checked out nor run.
+# Template: https://github.com/jimgreco/release-tools/blob/main/templates/release-retry.yml
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.conclusion != 'skipped'
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    uses: jimgreco/release-tools/.github/workflows/retry-unacquired.yml@17c094978c588c82c4cf2340d6e5477ea000ee7b
+    with:
+      tools_ref: 17c094978c588c82c4cf2340d6e5477ea000ee7b
+      run_id: ${{ format('{0}', github.event.workflow_run.id) }}

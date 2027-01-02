@@ -36,7 +36,7 @@ def validate_verify(text):
         assert 'permissions' not in job
 
 
-RT_SHA = 'bfd9d14bb12907b74bceaa28b7c0382fb3549ea6'
+RT_SHA = '17c094978c588c82c4cf2340d6e5477ea000ee7b'
 RELEASE_WORKFLOW = 'jimgreco/release-tools/.github/workflows/server-release.yml@' + RT_SHA
 EC2_SECRETS = ('EC2_HOST', 'EC2_USER', 'EC2_SSH_KEY', 'EC2_SSH_KNOWN_HOSTS')
 
@@ -94,7 +94,7 @@ class WorkflowSet(unittest.TestCase):
     def test_only_the_standard_workflows_exist(self):
         names = {p.name for p in (ROOT / '.github/workflows').iterdir()}
         self.assertEqual(names, {'claude-review.yml', 'codeql.yml', 'release.yml', 'verify.yml',
-                                 'testflight.yml', 'verify-testflight.yml',
+                                 'testflight.yml', 'verify-testflight.yml', 'release-retry.yml',
                                  'app-store-screenshots.yml'})
 
     def test_screenshots_are_taken_only_by_hand(self):

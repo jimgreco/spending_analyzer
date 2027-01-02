@@ -41,9 +41,9 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: jimgreco/release-tools/.github/workflows/server-release.yml@bfd9d14bb12907b74bceaa28b7c0382fb3549ea6
+    uses: jimgreco/release-tools/.github/workflows/server-release.yml@17c094978c588c82c4cf2340d6e5477ea000ee7b
     with:
-      tools_ref: bfd9d14bb12907b74bceaa28b7c0382fb3549ea6
+      tools_ref: 17c094978c588c82c4cf2340d6e5477ea000ee7b
     secrets:
       EC2_HOST: ${{ secrets.EC2_HOST }}
       EC2_USER: ${{ secrets.EC2_USER }}
