@@ -38,7 +38,7 @@ jobs:
         for name in CERT_P12 CERT_PASSWORD KEYCHAIN_PASSWORD ASC_KEY_ID ASC_ISSUER_ID ASC_API_KEY; do
           test -n "${!name}" || { echo "Missing required secret: $name"; exit 1; }
         done
-    - uses: jimgreco/release-tools/ios/prepare@bfd9d14bb12907b74bceaa28b7c0382fb3549ea6
+    - uses: jimgreco/release-tools/ios/prepare@17c094978c588c82c4cf2340d6e5477ea000ee7b
       with:
         policy: .github/scripts/release-policy.json
         xcode-candidates: /Applications/Xcode.app
@@ -49,12 +49,12 @@ jobs:
         dist-cert-password: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
         keychain-password: ${{ secrets.KEYCHAIN_PASSWORD }}
     # No configure-plist step: Spending sets its values through build settings.
-    - uses: jimgreco/release-tools/ios/upload@bfd9d14bb12907b74bceaa28b7c0382fb3549ea6
+    - uses: jimgreco/release-tools/ios/upload@17c094978c588c82c4cf2340d6e5477ea000ee7b
       with:
         project: ios/Spending.xcodeproj
         scheme: Spending
         extra-build-settings: |
           IOS_PROFILE_NAME=@PROFILE_UUID:app@
           GIT_COMMIT_HASH=@GIT_SHA7@
-    - uses: jimgreco/release-tools/ios/cleanup@bfd9d14bb12907b74bceaa28b7c0382fb3549ea6
+    - uses: jimgreco/release-tools/ios/cleanup@17c094978c588c82c4cf2340d6e5477ea000ee7b
       if: always()

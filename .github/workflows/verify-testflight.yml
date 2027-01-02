@@ -28,7 +28,7 @@ jobs:
     - uses: actions/checkout@v5
       with:
         repository: jimgreco/release-tools
-        ref: bfd9d14bb12907b74bceaa28b7c0382fb3549ea6
+        ref: 17c094978c588c82c4cf2340d6e5477ea000ee7b
         path: .release-tools
         persist-credentials: false
     - uses: actions/setup-node@v5
